@@ -704,6 +704,7 @@ def c017(ctx):
 def c018(ctx):
     if not ctx.control_dir:
         return {"status": "SKIP", "reason": "no --control-dir; harness restart not available"}
+    ctx.reset()
     setup_libz(ctx, severity=70)
     ctx.post(FEED, "/advisories/A1/exploited", {"day": 1}).require(200)
     key = newkey()

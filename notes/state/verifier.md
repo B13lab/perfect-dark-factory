@@ -35,6 +35,12 @@ generator, then repaired only `notes/checks/`:
 Self-tests after repair: `stage1_loss.py self-test` PASS at full stated size (starting-policy
 loss 98,361,281); `stage1_checks.py --list` still enumerates C001–C021.
 
+Further defect found in my own checks during verification: C018 omitted `ctx.reset()`, so it
+inherited day 5 from C017 and its day-0 setup was refused `409 stale_time` (my check bug, not
+a service defect). Fixed with `ctx.reset()`; `--only C002 C018` confirmed the SIGKILL restart,
+state and idempotency replay all pass. Official checker run 2 from a standalone clean clone is
+a valid completed report for the fixed SHA (stage 1 pass 8/8, stage 2 overshoot fail).
+
 ## Checks still to run in this item
 - Official checker once, in the foreground with `timeout`, from the fixed full revision with
   the network off; accept only a completed `report.json` for the same full SHA/stage/run.

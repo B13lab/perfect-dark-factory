@@ -27,4 +27,18 @@
 - Self-tests after repair: `stage1_loss.py self-test` PASS (full volume, starting-policy loss
   98,361,281); `stage1_checks.py --list` enumerates C001–C021; `python -m py_compile` clean.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
-- Builds, checker runs and measurement runs will be appended after they are executed.
+- Official checker run 1 (`s1-verifier-wi3-r1`, worktree source) produced `state=completed`,
+  stage 1 pass 8/8, stage 2 overshoot fail, but `revision` was empty because WSL git could not
+  resolve the worktree's `.git` pointer (`gitdir: C:\...`). That report was NOT RUN and was
+  not accepted. A standalone clean clone `C:\df\work\verify-clean` at the same full SHA fixed
+  SHA resolution.
+- Official checker run 2 (`s1-verifier-wi3-r2`, clone source, run_id
+  `14cba8b962404a3f9ccc14af6f5a8e69`): `state=completed`, `revision=8dfb499547e1ddb1f61b2074bdd21da11e1d2acf`,
+  schema 2, stage 1 pass 8/8 (`test_sample.py`), stage 2 overshoot probe fail. Accepted.
+- Own checks run 1 (internal no-outbound network, `--heavy`, control-dir watcher): C001–C017,
+  C019–C021 PASS; C018 FAIL because my check omitted `ctx.reset()` after C017 left day 5, so
+  its day-0 setup hit `409 stale_time`. Reproduced the cause, fixed C018 with `ctx.reset()`,
+  and confirmed `--only C002 C018` passes the kill/restart persistence check. C020 full-volume
+  evidence: 300 deployments, 20 teams, 100 packages, 3,000 releases, 600 advisories, 180 days,
+  slowest aggregate request 0.772 s, reset 0.008 s, import 0.866 s.
+- Slowest-request attribution and quarter-loss measurement are still to be recorded.
