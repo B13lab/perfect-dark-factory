@@ -547,8 +547,8 @@ def c014(ctx):
         ctx.post(OPS, "/plans", {"day": 0, "slots": bad}).require(422, "validation_failed")
     r = ctx.post(OPS, "/plans", {"day": 0, "slots": 1})
     r.require(201)
-    p = r.fields({"plan": {"day": 0, "slots": 1}})["plan"]
-    ups = p["upgrades"]
+    r.fields({"plan": {"day": 0, "slots": 1}})
+    ups = r.body["plan"]["upgrades"]
     assert len(ups) <= 1, ups
     assert len({(u["deployment_id"], u["package"]) for u in ups}) == len(ups), ups
     for u in ups:

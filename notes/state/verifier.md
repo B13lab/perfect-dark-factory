@@ -1,35 +1,53 @@
 # Verifier state
 
 ## Current task
-Stage 1, Work Item 1 — prepare the requirements registry, black-box checks and quarter-loss
-scorer. Prep is complete on branch `verifier/stage-1-prep`; the full commit SHA is in the
-`prep done` room post. No candidate implementation has been verified.
+Stage 1, Work Item 3 — baseline verdict on Builder's Stage 1 revision. Lead's handoff is in the
+room and names Builder's commit `55590112a81861bac80f360b7b0b25a817ec9a97` on
+`builder/stage-1`. This is a **baseline** verdict; a final PASS would additionally need a
+Strategist record in the room.
 
-## Base revision
-`b259faa7cfbcbdca6684bf70176d88447b764bd5` (main) — the revision the prep branch was cut from.
+## Revision under test
+Fresh git worktree `C:\df\work\verify-copy` on branch `verifier/stage-1-verify`, cut from
+`55590112a81861bac80f360b7b0b25a817ec9a97`. Nothing in `stage-1/` is edited by me. The
+commit that repairs my own checks/scorer is the revision verified; its full SHA is in the
+room verdict.
 
-## Artifacts
-- `notes/requirements.md` — R001–R102, each with a quoted requirement line, covering check and
-  status.
-- `notes/checks/stage1_checks.py` — C001–C021, black-box HTTP checks, `--list` works.
-- `notes/checks/stage1_loss.py` — S001 generator/scorer; `self-test` passes at full stated size.
-- `notes/stage-1-contract.md` — grader build/start/health/restart contract and measurement plan.
-- `notes/checks/README.md` — run commands and verdict rules.
+## Defects in my own artifacts — investigated and repaired
+Builder reported two defects; I independently reproduced both and found a third in the same
+generator, then repaired only `notes/checks/`:
+
+1. **C014** (`notes/checks/stage1_checks.py`): `r.fields({...})["plan"]` returned only the
+   requested subset `{day, slots}`, so `p["upgrades"]` raised `KeyError` for every service.
+   Reproduced with `named()` directly. Fixed by asserting the subset through `fields()` and
+   reading `upgrades` from `r.body["plan"]["upgrades"]`, matching C014's other plan reads.
+2. **`stage1_loss.play()`**: `status, _, body = svc.post(...)` bound the raw response text
+   (third element of `Svc.call`'s `(status, parsed, text)` tuple) to `body`, so
+   `body.get("plan")` was `None` and every plan broke with "upgrades is not a list". Fixed to
+   `status, body, _ = svc.post(...)`, matching `_audit`'s correct unpacking.
+3. **quarter generator**: `initial` day-0 installs and mid-period self-deploys chose from the
+   *full* version history, including versions whose release day is in the future; a scanner
+   scan would then be a `409 unknown_release` and break every quarter. Diagnostic at full
+   volume showed 2,400 future day-0 installs for most kinds (9,000 for `max-volume`) and up
+   to 741 future mid-period deploys. Fixed with a `release_day` map and an `available(name,
+   day)` helper; both families now install only versions released by that day. Re-running
+   the diagnostic shows zero future installs for all twelve named kinds.
+
+Self-tests after repair: `stage1_loss.py self-test` PASS at full stated size (starting-policy
+loss 98,361,281); `stage1_checks.py --list` still enumerates C001–C021.
+
+## Checks still to run in this item
+- Official checker once, in the foreground with `timeout`, from the fixed full revision with
+  the network off; accept only a completed `report.json` for the same full SHA/stage/run.
+- My own checks twice against a fresh build of the same revision (no rerun on an unchanged
+  SHA beyond the two required passes).
+- Baseline quarter loss vs the §14 starting policy on the validation split (and tune split if
+  useful); keep `heldout` for the single post-freeze run. Report paired statistics and the
+  slowest request. Raw output under `C:\df\work`.
 
 ## Last verified revision
-None. No PASS, BLOCKED or NOT RUN verdict has been issued in this stage.
-
-## Open items
-- Await Lead's Stage 1 implementation handoff naming a committed full revision and the
-  requirement text (the handoff must name the prepared checks and revision).
-- On that handoff: check out the named full revision into a fresh clean copy, build it the way
-  the grader builds it with the network off, run the provided checker once and the own checks
-  twice, all in the foreground with a timeout, and accept only a completed grader report for the
-  same revision/stage/run.
-- Report any requirement violation as BLOCKED with the quoted line; measure quarter loss against
-  the starting policy on validation cases; keep the held-out set for one post-freeze run.
-- A final PASS needs a Strategist record in the room; a baseline PASS does not.
+None yet for Work Item 3. No PASS, BLOCKED or NOT RUN has been issued on a Stage 1 candidate.
 
 ## Next action
-On the next wake-up, read this file and `git log` first. If Lead named a new revision, act on it;
-otherwise end the turn without posting.
+Run the checks above in the foreground, then commit a notes-only result update, confirm
+`git diff --stat <verified-sha> HEAD -- stage-1 stage-2 stage-3 stage-4` is empty, post the
+baseline verdict naming the full SHA and tagging @azovbp/lead, and read the room back once.

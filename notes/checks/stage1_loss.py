@@ -151,6 +151,7 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
         history[name] = [f"1.0.{k}" for k in range(min(8, s["releases"] // max(1, n_pkg)))]
     per_pkg = s["releases"] // n_pkg
     release_rows = [[] for _ in range(days)]
+    release_day: dict[tuple[str, str], int] = {}
     for name in packages:
         for k in range(len(history[name])):
             release_rows[0].append({"package": name, "version": history[name][k], "day": 0})
@@ -159,6 +160,15 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
             history[name].append(v)
             d = 0 if kind in ("publication-open", "scan-open") else rr.randrange(1, days)
             release_rows[d].append({"package": name, "version": v, "day": d})
+    for rows in release_rows:
+        for row in rows:
+            release_day[(row["package"], row["version"])] = row["day"]
+
+    def available(name: str, day: int) -> list[str]:
+        """Versions of `name` released by `day`; a scan may only report these."""
+        return [v for v in history[name] if release_day.get((name, v), days + 1) <= day]
+
+    day0 = {name: available(name, 0) for name in packages}
 
     # Advisories: ranges with both bounds, null lower/upper, and mid-period publication.
     adv_rows = [[] for _ in range(days)]
@@ -185,14 +195,14 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
             if ra.random() < likelihood / 1000:
                 exploit_rows[flag].append(adv["advisory_id"])
 
-    # What each deployment runs on day 0.
+    # What each deployment runs on day 0: only versions released by day 0.
     max_pkg = s["packages_per_deployment"]
     n_initial = max_pkg if kind == "max-volume" else min(max_pkg, 6 + rd.randrange(10))
     initial: dict[str, dict[str, str]] = {}
     for dep in reset["deployments"]:
         chosen = rd.sample(packages, min(n_initial, n_pkg))
         initial[dep["deployment_id"]] = {
-            p: history[p][max(0, len(history[p]) - 1 - rd.randrange(4))] for p in chosen}
+            p: day0[p][max(0, len(day0[p]) - 1 - rd.randrange(4))] for p in chosen}
 
     rows = []
     for d in range(days):
@@ -213,8 +223,8 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
                 elif roll < 0.04:
                     running = initial[dep_id]
                     name = rd.choice(sorted(running))
-                    hist = history[name]
-                    newer = [v for v in hist if version(v) > version(running[name])]
+                    newer = [v for v in available(name, d)
+                             if version(v) > version(running[name])]
                     if newer and rd.random() < 0.8:
                         deploy_rows.append({"deployment_id": dep_id,
                                             "packages": {name: newer[-1]}})
@@ -224,9 +234,10 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
                 elif roll < 0.045 and len(initial[dep_id]) < max_pkg:
                     name = rd.choice([p for p in packages if p not in initial[dep_id]]) \
                         if len(initial[dep_id]) < n_pkg else None
-                    if name:
+                    avail = available(name, d) if name else []
+                    if avail:
                         deploy_rows.append({"deployment_id": dep_id,
-                                            "packages": {name: history[name][-1]}})
+                                            "packages": {name: avail[-1]}})
             if kind in ("token-rotation", "mixed") and rt.random() < 0.08:
                 who = rt.choice(["feed", "scanner", *teams])
                 body = ({"role": who} if who in ("feed", "scanner") else {"team_id": who})
@@ -556,7 +567,7 @@ def play(quarter: dict, base_url: str, *, audit: bool = True) -> dict:
                 status, _, body = svc.post("scanner", f"/deployments/{dep}/scans",
                                            {"day": d, "packages": packages})
                 _expect(status, 200, f"day {d} scan {dep}", body)
-            status, _, body = svc.post("ops", "/plans", {"day": d, "slots": events["slots"]})
+            status, body, _ = svc.post("ops", "/plans", {"day": d, "slots": events["slots"]})
             _expect(status, 201, f"day {d} plan", body)
             plan = body.get("plan") if isinstance(body, dict) else None
             upgrades = plan.get("upgrades") if isinstance(plan, dict) else None
