@@ -447,6 +447,14 @@ class Oracle:
 
     def finish_day(self, day: int) -> None:
         held = [(d, a) for d in self.truth for a in self.holding(self.truth[d])]
+        held_set = set(held)
+        # §9: an exposure that closes and later holds again is a *new* exposure,
+        # with a fresh opened_day and therefore a fresh fix_by (§1 rule 5). Drop
+        # the opening day of any pair that no longer holds, so a re-hold restarts
+        # the clock instead of keeping the first hold's (earlier) fix_by. Without
+        # this, a re-opened exposure crosses overdue (§11 5x) too early.
+        for pair in [p for p in self.began if p not in held_set]:
+            del self.began[pair]
         for pair in held:
             self.began.setdefault(pair, day)
         self.loss += self.risk(day, [(d, a, fix_by(self.began[(d, a)],
@@ -676,6 +684,31 @@ def self_test() -> int:
     assert weight(3, 75, 5, 5, 30) == 2250
     assert weight(3, 75, None, 31, 30) == 1125
     assert weight(3, 75, 5, 31, 30) == 11250
+    # §9 close-reopen: a re-hold is a new exposure with a fresh opened_day/fix_by.
+    # The oracle must drop began[pair] on the day the exposure closes.
+    qclose = {
+        "reset": {"teams": [{"team_id": "t", "token": "x"}],
+                  "deployments": [{"deployment_id": "d", "team_id": "t",
+                                   "criticality": 3, "windows": list(range(7))}],
+                  "feed_token": "f", "scanner_token": "s", "ops_token": "o"},
+        "initial": {"d": {"p": "1.0.0"}}, "days": [],
+    }
+    oc = Oracle(qclose)
+    oc.add_release({"package": "p", "version": "1.0.0", "day": 0})
+    oc.add_release({"package": "p", "version": "1.2.0", "day": 0})
+    oc.add_advisory({"advisory_id": "A", "package": "p",
+                     "ranges": [{"introduced": "1.0.0", "fixed": "1.2.0"}],
+                     "severity": 75, "day": 0})
+    oc.truth["d"]["p"] = "1.0.0"
+    oc.finish_day(0)
+    assert oc.began[("d", "A")] == 0
+    oc.truth["d"]["p"] = "1.2.0"
+    oc.finish_day(1)                       # exposure closes
+    assert ("d", "A") not in oc.began
+    oc.truth["d"]["p"] = "1.0.0"
+    oc.finish_day(2)                       # re-holds: a new exposure
+    assert oc.began[("d", "A")] == 2 and fix_by(2, 75) == 32
+    assert weight(3, 75, None, 31, 32) == 225      # not overdue at day 31
     q = make_quarter(split_seed("tune", 1), size="medium", kind="mixed")
     kinds = {k for day in q["days"] for k in day if day[k]}
     assert {"releases", "advisories", "exploited", "deploys", "changes", "tokens"} <= kinds, kinds

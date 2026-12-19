@@ -62,3 +62,21 @@
   0.005 s, reset 0.096 s — all under half the 1 s request limit.
 - Final full SHA `394cb4255bf9de02c09a524988f8e4c5587a6f37`; stage diff vs Builder empty.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 1, Work Item 5 — final verdict on the integrated revision
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: reviewed the Strategist's scorer note independently, repaired my own scorer, and ran the
+  one post-freeze held-out set on the integrated revision. No `stage-1/` source touched.
+- Empty-diff confirmation: `git diff --stat 55590112a81861bac80f360b7b0b25a817ec9a97 0bb85f74edd874742ac1e1d11f28ac6ba5b185ba -- stage-1 stage-2 stage-3 stage-4` empty; official checker and 21-check suite not rerun on unchanged code (baseline PASS evidence referenced).
+- Defect reproduction `C:\df\work\scorer_repro.py`: old `finish_day` kept `began=0` across a
+  day-0 open / day-1 close / day-2 re-hold, applying 5x overdue at day 31 (weight 1125) instead
+  of §9's new exposure `fix_by` 32 (weight 225). Fix in `notes/checks/stage1_loss.py` deletes
+  `began` for pairs no longer holding; self-test PASS with a new close-reopen guard.
+- Held-out: clean build from `0bb85f74...`, internal no-outbound network, health 200 ok; one
+  `run-set --split heldout --size full --n 12` run. 12/12 valid, 0 broken; mean difference
+  4,505,703.25, SE 1,126,443.397, mean > 2xSE, mean without best 3,567,339.909, slowest
+  0.164 s, no regressions, verdict BETTER. Raw output `C:\df\work\loss\heldout-full-n12.json`.
+- Verdict: FINAL PASS. Branch `verifier/stage-1-final`; the last commit (exact SHA in the room
+  post) is the one Lead fast-forwards to and tags `stage-1-locked`.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
