@@ -217,7 +217,8 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
                     change = {"deployment_id": dep_id}
                     if rc.random() < 0.7:
                         change["criticality"] = rc.randint(1, 5)
-                    if rc.random() >= 0.4:
+                    # §8: a change carries at least one of criticality and windows.
+                    if rc.random() >= 0.4 or "criticality" not in change:
                         change["windows"] = _windows(rc)
                     change_rows.append(change)
                 elif roll < 0.04:
@@ -690,6 +691,7 @@ def self_test() -> int:
         for aid in events["exploited"]:
             o.exploit(aid, events["day"])
         for c in events["changes"]:
+            assert "criticality" in c or "windows" in c, c
             o.change(c["deployment_id"], {"day": events["day"], **{
                 k: v for k, v in c.items() if k != "deployment_id"}}, events["day"])
         o.deploys(events["deploys"])
