@@ -41,6 +41,25 @@ a service defect). Fixed with `ctx.reset()`; `--only C002 C018` confirmed the SI
 state and idempotency replay all pass. Official checker run 2 from a standalone clean clone is
 a valid completed report for the fixed SHA (stage 1 pass 8/8, stage 2 overshoot fail).
 
+## Further measurement-tool defects found and repaired
+- The generator emitted changes with neither `criticality` nor `windows` (§8 requires at least
+  one); a full play broke at day 14 with `422 validation_failed`. Fixed and guarded in
+  `self_test`; diagnostics now show zero invalid changes for all twelve kinds.
+- `_audit()` compared one 500-row `/exposures` page against every oracle row. At full volume a
+  quarter can hold 572 rows with `has_more: true`, so three validation cases reported a false
+  "exposures differ" break. Fixed to follow `after` until `has_more` is false.
+
+## Evidence collected so far (Work Item 3)
+- Own checks run twice at commit `69c864090a031bd26f78989932200916882176bc`: 21/21 PASS both
+  times, including C014, C018 SIGKILL restart persistence and C020 full volume (slowest
+  aggregate request 0.772 s, reset 0.008 s, import 0.866 s).
+- Full 180-day full-volume validation play (`mixed`, seed 15943233852232982789): 8,568
+  requests, candidate loss 76,024,311 vs §14 starting policy 79,270,262 (4.1% lower);
+  slowest normal request 0.147 s (a scan), reset 0.046 s; per-endpoint maxima all ≤0.147 s.
+- Official checker: valid completed report at `8dfb499547e1ddb1f61b2074bdd21da11e1d2acf`
+  (stage 1 pass 8/8, stage 2 overshoot fail). All later commits are notes-only with an empty
+  `stage-1` diff.
+
 ## Checks still to run in this item
 - Official checker once, in the foreground with `timeout`, from the fixed full revision with
   the network off; accept only a completed `report.json` for the same full SHA/stage/run.

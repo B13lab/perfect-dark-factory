@@ -41,4 +41,15 @@
   and confirmed `--only C002 C018` passes the kill/restart persistence check. C020 full-volume
   evidence: 300 deployments, 20 teams, 100 packages, 3,000 releases, 600 advisories, 180 days,
   slowest aggregate request 0.772 s, reset 0.008 s, import 0.866 s.
-- Slowest-request attribution and quarter-loss measurement are still to be recorded.
+- Own checks run twice at `69c864090a031bd26f78989932200916882176bc` (internal no-outbound
+  network, `--heavy`, control-dir SIGKILL watcher): 21/21 PASS on both passes, identical.
+  C020 full-volume evidence: slowest aggregate 0.772 s, reset 0.008 s, import 0.866 s.
+- Full validation play (`stage1_loss.py` via `C:\df\work\diag\timing_probe.py`, full size,
+  `mixed`, seed 15943233852232982789, 8,568 requests): candidate loss 76,024,311, starting
+  policy 79,270,262, score 4.1%; slowest normal request 0.147 s (`POST /deployments/{id}/scans`),
+  reset 0.046 s; per-endpoint maxima: releases 0.010, advisories 0.010, exploited 0.036,
+  changes 0.008, scans 0.147, plans 0.006, tokens 0.003, summary 0.003, exposures 0.005.
+- First `run-set validation --size full --n 6` broke three cases on my `_audit` comparing one
+  500-row page with the whole oracle list (service correctly set `has_more: true` at 572 rows).
+  Fixed `_audit` to follow `after`; paired validation rerun pending.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

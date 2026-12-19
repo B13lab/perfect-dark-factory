@@ -599,15 +599,27 @@ def _audit(svc: Svc, oracle: Oracle) -> None:
     for k, v in want.items():
         if body.get(k) != v:
             raise Broken(f"summary {k}: service {body.get(k)!r}, oracle {v!r}")
-    status, body, _ = svc.get("ops", "/exposures", {"limit": 500})
-    _expect(status, 200, "exposures", body)
-    if not isinstance(body, dict) or not isinstance(body.get("exposures"), list):
-        raise Broken("exposures is not a page")
-    got = [{k: row.get(k) for k in ("deployment_id", "advisory_id", "package", "version",
-                                    "opened_day", "fix_by", "exploited", "overdue")}
-           for row in body["exposures"]]
-    if got != oracle.shown():
-        raise Broken(f"exposures differ: service {got[:2]}, oracle {oracle.shown()[:2]}")
+    # A full-volume quarter can hold more than one page of open exposures: follow `after`.
+    rows, after = [], None
+    while True:
+        params = {"limit": 500}
+        if after:
+            params["after"] = after
+        status, body, _ = svc.get("ops", "/exposures", params)
+        _expect(status, 200, "exposures", body)
+        if not isinstance(body, dict) or not isinstance(body.get("exposures"), list):
+            raise Broken("exposures is not a page")
+        page = body["exposures"]
+        rows += [{k: row.get(k) for k in ("deployment_id", "advisory_id", "package", "version",
+                                          "opened_day", "fix_by", "exploited", "overdue")}
+                 for row in page]
+        if not body.get("has_more"):
+            break
+        if not page:
+            raise Broken("has_more with no rows")
+        after = f"{page[-1]['deployment_id']}/{page[-1]['advisory_id']}"
+    if rows != oracle.shown():
+        raise Broken(f"exposures differ: service {rows[:2]}, oracle {oracle.shown()[:2]}")
 
 
 # --- comparison ------------------------------------------------------------------------
