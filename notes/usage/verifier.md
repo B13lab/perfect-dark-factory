@@ -52,4 +52,13 @@
 - First `run-set validation --size full --n 6` broke three cases on my `_audit` comparing one
   500-row page with the whole oracle list (service correctly set `has_more: true` at 572 rows).
   Fixed `_audit` to follow `after`; paired validation rerun pending.
+- Final validation rerun after the `_audit` pagination fix (`C:\df\work\loss\validation-full-n6-final.json`):
+  6/6 valid, 0 broken; mean difference 2,845,876 (candidate lower loss), SE 875,560,
+  mean > 2×SE, mean without best case 2,293,759.6, no regressions, verdict BETTER; slowest
+  request across the six full quarters 0.075 s.
+- C020 slow-request attribution (`C:\df\work\loss\c020-timing.json`): the 0.744–0.815 s
+  aggregate is `/_test/export` (0.633 s) and `/_test/import` (0.815 s), both under the 10 s
+  limit. Normal endpoints: releases 0.044 s, scans 0.012 s, plans 0.083 s, advisories
+  0.005 s, reset 0.096 s — all under half the 1 s request limit.
+- Final full SHA `394cb4255bf9de02c09a524988f8e4c5587a6f37`; stage diff vs Builder empty.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
