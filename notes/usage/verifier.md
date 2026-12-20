@@ -146,3 +146,46 @@
 - Verdict: baseline PASS, stage left open for the Strategist record. No `stage-1/` or
   `stage-2/` product source edited by me; stage-folder diff from Builder's commit empty.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 2, Work Item 5 — candidate measurement (one-candidate budget)
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff named candidate
+  `6cb24d7bc4aba72c661dce4bec18406663994104`; clean clone `C:\df\work\verify-s2-candidate`,
+  stage-1/ unchanged, only `stage-2/app.py` changed from baseline head `6969223`. No product
+  source touched; no own-tool defect appeared, so no repair was needed.
+- Official checker `s2-cand-wi5-r1` (run_id `7b9f2ab4cce84b71b0957bb8f7481b4a`): completed,
+  schema 2, exact SHA, stage 1 8/8, stage 2 12/12, stage 3 probe FAIL (0 of 6), claimed stage 2.
+- Own suite twice (`cand-own-r1.json`, `cand-own-r2.json`): 28/28 PASS, no SKIP, identical;
+  slowest 0.081 / 0.095 s. Docker image from the clean clone, `--heavy --ui`, SIGKILL watcher,
+  same-SHA completed grader report.
+- Paired measurement on the same 14 full-size validation cases, drawn once, all 14 kinds:
+  14/14 valid, 0 broken, 0 regressions; mean paired difference (baseline minus candidate) 0.0,
+  SE 0.0, all by-kind means 0.0, largest single quarter loss 1,457,196,294, mean without best
+  0.0, slowest 0.18 s; verdict NOT BETTER. Cases 0 and 1 re-measured at both services matched
+  the recorded baseline exactly; candidate container `app.py` SHA256 `758bc6a6...` confirmed
+  different from baseline. Held-out not used (spent at baseline). Raw:
+  `C:\df\work\s2-out\loss-candidate-vs-baseline-n14.json`.
+- Parallel runner detail: candidate plays across five containers (`df-s2-cand-svc*`) because one
+  full-size play takes ~141 s over Windows loopback; worker raw output
+  `C:\df\work\s2-out\cand-wi5-worker*.json`. All containers/processes were removed afterwards.
+- Notes were committed on `verifier/stage-2-candidate` at `56c6e072c188977f680ee11b335c596431d6dd66`
+  (based on the candidate); the candidate is not in the integrated Stage 2 revision.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 2, Work Item 6 — final verdict on the integrated revision
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff named integrated revision
+  `ef593264b2ee133570355328366ae9d8a52b213d` on `main`. Branch `verifier/stage-2-final` created
+  from it; only verifier state/usage notes edited, no `stage-1/` or `stage-2/` source touched.
+- Integration proof (foreground): `git diff --stat 0d14fac... ef593264... -- stage-1 stage-2
+  stage-3 stage-4` empty; `git diff --stat stage-1-locked ef593264... -- stage-1` empty;
+  `stage-2/app.py` blob at `ef593264` is `91a85900...`, equal to baseline and different from the
+  candidate blob `672f56e1...`; strategist record and Lead notes are committed in `ef593264`
+  and the record is present in room messages `4697de4b`/`5ba0d792`.
+- No duplicate reruns: the full checker, full check suite and spent held-out split were not rerun
+  on unchanged code; baseline PASS evidence (checker `s2-verifier-wi3-r2`, own suite 28/28 twice,
+  validation n=14 BETTER, held-out n=6 BETTER) is referenced with the empty-diff proof.
+- Verdict: FINAL PASS for Stage 2; exact final branch-head SHA named in the room post, tagging
+  Lead. Stage ready for the `main` fast-forward and `stage-2-locked` tag.
+- Cleanup: no containers or processes started this item; nothing to remove.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
