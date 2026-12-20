@@ -14,7 +14,10 @@ Stage 2 (prep handoff next). Stage 1 is locked.
 ## Open - Stage 2
 - Read `stage-2.md` in full (done after Stage 1 lock).
 - Verifier Stage 2 prep done at `a6d90c1529b283aaf63529ff90087a5f2f78c352`: `notes/requirements-stage2.md` (S2-001..S2-053), `notes/checks/stage2_checks.py` (28 checks incl. Playwright dashboard), `notes/checks/stage2_loss.py` (self-test PASS), `notes/stage-2-contract.md`; merged fast-forward into main. (Verifier room post again did not appear in Lead brief due the 10-message inbox cap; state/commit confirms prep done.)
-- Builder to copy `stage-1/` to `stage-2/` and extend it; then Verifier baseline verdict; Strategist record (Stage 2 budget: at most one candidate); Verifier final verdict; lead lock `stage-2-locked`.
+- Builder implemented `stage-2/` at `c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8` on builder/stage-2.
+- Verifier baseline **PASS** on code revision `0d14facdc1cb6ae2a1b44a91deb67c1a9a573000` (branch `verifier/stage-2-verify`, notes-only head `6969223a00877e5a4e552cd3e45dce081316a323`; stage folder diff vs Builder empty; stage-1/ equals stage-1-locked). Official checker s2-verifier-wi3-r2 completed: stage 1 8/8 PASS, stage 2 12/12 PASS, stage 3 probe FAIL 0/6 required. Own checks 28/28 PASS on two runs; slowest 0.087/0.077 s full volume; UI screenshots inspected desktop+phone, no defects; validation n=14 BETTER mean 4,381,295 vs starting policy, SE 1,053,339.701, 0 regressions, slowest 0.187 s; verifier also ran held-out once at baseline n=6 BETTER mean 2,693,340.5, SE 806,878.425, 0 regressions (noted: held-out was spent at baseline before freeze; do not rerun).
+- Merged baseline branch fast-forward into main at `6969223a00877e5a4e552cd3e45dce081316a323`.
+- Open: Strategist Stage 2 record (budget at most one candidate); then final verdict and lock `stage-2-locked`.
 
 ## Decisions
 - Stages strictly in order; open the next stage specification only after previous stage is locked on main.
