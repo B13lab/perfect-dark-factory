@@ -236,12 +236,15 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
             key = keyof(row)
             row["requires"] = [{"package": dep.split("/", 1)[1], "range": wanted}
                                for dep, wanted in wants.get(key, ())]
-    history: dict[str, list[str]] = {}
+    # Keep (day, version): the requirement closure may only install a version released on or
+    # before the scan that reports it. A later version would make that scan 409 unknown_release
+    # (§8 of stage-1.md), so such generated quarters are not valid inputs.
+    history: dict[str, list[tuple[int, str]]] = {}
     for events in q["days"]:
         for row in events["releases"]:
-            history.setdefault(keyof(row), []).append(row["version"])
+            history.setdefault(keyof(row), []).append((events["day"], row["version"]))
 
-    def closure(packages: dict) -> dict:
+    def closure(packages: dict, day: int) -> dict:
         out = dict(packages)
         for _ in range(5):
             added = False
@@ -249,7 +252,8 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
                 for dep, wanted in wants.get(key, ()):
                     if dep in out:
                         continue
-                    fits = [rv for rv in history.get(dep, ()) if inside(eco_of(dep), rv, [wanted])]
+                    fits = [rv for rd, rv in history.get(dep, ())
+                            if rd <= day and inside(eco_of(dep), rv, [wanted])]
                     if fits:
                         out[dep] = fits[-1]
                         added = True
@@ -258,11 +262,11 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
         return dict(sorted(out.items())) if len(out) <= LIMITS["packages_per_deployment"] \
             else dict(packages)
 
-    q["initial"] = {dep: closure(packages) for dep, packages in q["initial"].items()}
+    q["initial"] = {dep: closure(packages, 0) for dep, packages in q["initial"].items()}
     for events in q["days"]:
         for row in events["deploys"]:
             if None not in row["packages"].values():
-                row["packages"] = closure(row["packages"])
+                row["packages"] = closure(row["packages"], events["day"])
     if kind in ("requires-shared", "requires-staggered"):
         _add_bundles(q, seed, kind)
     q["kind"] = kind
@@ -393,7 +397,9 @@ class Oracle(s2.Oracle):
                 key = stack.pop()
                 if key not in seen:
                     seen.add(key)
-                    via[key].add(key.split("/", 1)[1])
+                    # `via` names the top-level package from which `key` is reached,
+                    # not the intermediate node currently visited (§ "Top-level packages").
+                    via[key].add(top.split("/", 1)[1])
                     stack.extend(edges[key])
         return {key: sorted(names) for key, names in via.items()}
 
@@ -913,6 +919,9 @@ def play(quarter: dict, base_url: str, *, audit: bool = True) -> dict:
 
 FIELDS = ("deployment_id", "advisory_id", "ecosystem", "package", "version",
           "opened_day", "fix_by", "exploited", "overdue")
+# Stage 3 exposures always carry `via`, and Oracle.shown() returns it; project both sides
+# to the same fields or the comparison always fails.
+AUDIT_FIELDS = (*FIELDS, "via")
 
 
 def _audit(svc, oracle: Oracle) -> None:
@@ -932,7 +941,7 @@ def _audit(svc, oracle: Oracle) -> None:
         if not isinstance(body, dict) or not isinstance(body.get("exposures"), list):
             raise Broken("exposures is not a page")
         page = body["exposures"]
-        rows += [{k: row.get(k) for k in FIELDS} for row in page]
+        rows += [{k: row.get(k) for k in AUDIT_FIELDS} for row in page]
         if not body.get("has_more"):
             break
         if not page:
@@ -952,7 +961,7 @@ def _audit(svc, oracle: Oracle) -> None:
             status, body, _ = svc.get("ops", "/exposures", params=params)
             _expect(status, 200, f"exposures filter {ecosystem}", body)
             page = body["exposures"]
-            rows_e += [{k: row.get(k) for k in FIELDS} for row in page]
+            rows_e += [{k: row.get(k) for k in AUDIT_FIELDS} for row in page]
             if not body.get("has_more"):
                 break
             if not page:

@@ -200,7 +200,9 @@ class Client:
             parsed = json.loads(raw) if raw else None
         except (ValueError, UnicodeDecodeError):
             parsed = None
-        return Resp(status, parsed, raw.decode("utf-8", "replace")[:400], elapsed)
+        # Keep the full body: S3C014 inspects the dashboard HTML for data-testid attributes
+        # that may appear after the first 400 characters. Error messages slice [:200] below.
+        return Resp(status, parsed, raw.decode("utf-8", "replace"), elapsed)
 
     def get(self, path, **kw):
         return self.call("GET", path, **kw)
@@ -1192,7 +1194,7 @@ def s3c003(ctx):
     ctx.reset()
     for p in ("leaf", "mid", "top"):
         _rel3(ctx, "wren", p, "1.0.0").require(201)
-    _rel3(ctx, "wren", "mid", "1.0.0", requires=[_req("leaf", None, None)]).require(422,
+    _rel3(ctx, "wren", "mid", "1.0.0", requires=[_req("leaf", None, None)]).require(409,
                                                                                      "already_released")
     # release new versions that carry the chain
     _rel3(ctx, "wren", "mid", "2.0.0", requires=[_req("leaf", None, None)]).require(201)
@@ -1335,6 +1337,10 @@ def s3c009(ctx):
     assert got["day"] == 2 and got["open_exposures"] == 2, got
     assert got["exploited_open"] == 1 and got["overdue"] == 0, got
     assert got["risk"] == 3 * 90 * 10 + 3 * 50, got
+    # `as_of` may not exceed the highest accepted day (§ "Reading the past"). Raise that
+    # floor to 8 with an unrelated day-8 release before asking for an overdue snapshot;
+    # a release does not change what any deployment runs, so the exposures stay the same.
+    _rel3(ctx, "plain", "marker", "1.0.0", day=8).require(201)
     late = ctx.get(OPS, "/summary", params={"as_of": 8}).require(200).body
     assert late["day"] == 8 and late["overdue"] == 1, late
     assert late["risk"] == 3 * 90 * 10 * 5 + 3 * 50 * 5, late
@@ -1356,11 +1362,12 @@ def s3c010(ctx):
             {"deployment": {"deployment_id": "d1"}})["deployment"]
     a0 = at(0)
     assert a0["criticality"] == 3 and a0["windows"] == [0] and a0["last_scan_day"] == 0, a0
-    assert a0["packages"] == [{"package": "libz", "version": "1.0.0"}], a0
+    assert a0["packages"] == [{"ecosystem": "plain", "package": "libz", "version": "1.0.0"}], a0
     a2 = at(2)
     assert a2["criticality"] == 5 and a2["windows"] == [1, 4] and a2["last_scan_day"] == 0, a2
     a3 = at(3)
-    assert a3["last_scan_day"] == 3 and a3["packages"] == [{"package": "libz", "version": "2.0.0"}], a3
+    assert a3["last_scan_day"] == 3 and a3["packages"] == [
+        {"ecosystem": "plain", "package": "libz", "version": "2.0.0"}], a3
     return {"settings_history": True, "scan_history": True}
 
 
@@ -1371,11 +1378,13 @@ def s3c011(ctx):
     _rel3(ctx, "wren", "libz", "1.0.0").require(201)
     _rel3(ctx, "heron", "libz", "2.0").require(201)
     scan(ctx, "d1", ref("wren", "libz", "1.0.0"), ref("heron", "libz", "2.0"), day=0).require(200)
+    # Advisories must be published before the day-2 plan; publishing them afterwards
+    # would be a stale-time refusal (§3), not a fixture for the import test.
+    advise(ctx, "A1", "wren", "libz", [{"introduced": None, "fixed": "1.1.0"}], day=0).require(201)
+    advise(ctx, "A2", "heron", "libz", [{"introduced": None, "fixed": "3.0"}], day=0).require(201)
     key = newkey()
     body = {"day": 2, "slots": 1}
     first = ctx.post(OPS, "/plans", body, key=key).require(201)
-    advise(ctx, "A1", "wren", "libz", [{"introduced": None, "fixed": "1.1.0"}], day=0).require(201)
-    advise(ctx, "A2", "heron", "libz", [{"introduced": None, "fixed": "3.0"}], day=0).require(201)
     exported = ctx.get(OPS, "/_test/export", timeout=10).require(200).body
     ctx.reset()
     ctx.call("POST", "/_test/import", body=exported, timeout=10).require(204)

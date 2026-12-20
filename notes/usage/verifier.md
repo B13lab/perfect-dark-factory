@@ -211,3 +211,22 @@
   `via` and `as_of` snapshots, all starting-policy plans valid. Checks `--list` = 43; both files
   `py_compile` clean. No service existed, so no HTTP/UI/grader run was made.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 3, Work Item 3 — baseline verdict on Builder's revision
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff named Builder revision
+  `04f9c1847070be1e80fd621d50e9d66318bf1383`. Branch `verifier/stage-3-verify` from that commit;
+  no `stage-1/`, `stage-2/` or `stage-3/` product source touched.
+- Independently reproduced and repaired every defect Builder reported in my own Stage 3 tools
+  against the specification text: S3C003 expects 409 `already_released` (§6), S3C009 raises the
+  highest accepted day before `as_of=8` (range 0..highest), S3C010 expects `ecosystem` on every
+  package record (Stage 2 §Ecosystems), S3C011 publishes advisories before the day-2 plan
+  (`stale_time`, §3), the HTTP client keeps the full body so S3C014 can find `data-testid`
+  beyond 400 characters; `stage3_loss.py` closure restricts dependency versions to those
+  released by the scan day (`unknown_release`, §8), `Oracle.tops` uses the top-level package
+  name for `via`, and `_audit` compares the same fields on both sides including `via`.
+- Self-tests after repair (foreground): `py_compile` clean, `--list` = 43 checks,
+  `stage3_loss.py self-test` PASS — 17/17 full-size kinds, 3,660 requirement edges, 9,905
+  non-empty `via` rows, starting-policy loss 1,254,842,177.
+- Verification runs, grader report, measurement numbers and final SHA to be appended below.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

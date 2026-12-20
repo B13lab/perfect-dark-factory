@@ -1,52 +1,48 @@
 # Verifier state
 
 ## Current task
-Stage 3, Work Item 1 — prepare the Stage 3 requirements registry, checks and measurement
-contract. Lead's handoff named starting revision `8c83f7647fc1019c8aa81115c0092016a22b41b0`
-(`main`). This is prep only: no Stage 3 implementation has started.
+Stage 3, Work Item 3 — baseline verdict on Builder's Stage 3 revision. Lead's handoff names
+Builder commit `04f9c1847070be1e80fd621d50e9d66318bf1383` on `builder/stage-3` (parent
+`d34af5285bf4bc678edad66ec6b6ad19c94b4413`). Started only after the explicit Lead handoff.
 
 ## Branch and files
-Branch `verifier/stage-3-prep`, created from `8c83f7647fc1019c8aa81115c0092016a22b41b0`;
-notes only, no product code and no commit to `main`. `stage-1/` (locked `20ececc4...`) and
-`stage-2/` (locked `2a3213a1...`) must stay unchanged; no stage product source was edited.
+Branch `verifier/stage-3-verify`, created from `04f9c184...`. Fixes to my own checks/scorer
+only; no `stage-1/`, `stage-2/` or `stage-3/` product source edited. Locked folders remain
+`stage-1/` = `20ececc4...` and `stage-2/` = `2a3213a1...`.
 
-- Registry: `notes/requirements-stage3.md` — S3-001..S3-044, each with a quoted specification
-  line, covering check and status (`PENDING`); continued Stage 1/2 requirements are referenced,
-  with their S2C* checks carried into the Stage 3 suite.
-- Checks: `notes/checks/stage3_checks.py` — 43 checks (28 continued S2C* + S3C001–S3C015).
-  S3C001 release `requires`; S3C002/S3C003 `via`; S3C004 rule 3; S3C005 rule 4 coordinated sets;
-  S3C006 yanks/freezes; S3C007 `as_of` validation; S3C008–S3C010 `as_of` exposures/summary/
-  deployments; S3C011 stage-2 import; S3C012 SIGKILL persistence; S3C013 full-volume timing;
-  S3C014 dashboard continuation; S3C015 Stage 4 overshoot boundary.
-- Scorer: `notes/checks/stage3_loss.py` — generator with requirements, bundle profiles and
-  closure, Oracle with `needs`/`tops`/`via`, requirement-closure validation, Stage 3 rule 4 and
-  `as_of` audit; `compare` reuses the paired statistics.
-- Contract: `notes/stage-3-contract.md`; commands in `notes/checks/README.md`.
+- `notes/checks/stage3_checks.py` — repaired after reproducing six reported tool defects
+  against the spec: S3C003 `already_released` is 409 (§6), not 422; S3C009 raises the highest
+  accepted day to 8 with an unrelated day-8 release before an `as_of=8` query (range 0..highest);
+  S3C010 deployment package records carry `ecosystem: "plain"` (Stage 2 §Ecosystems); S3C011
+  publishes advisories before the day-2 plan so they are not `409 stale_time` (§3); the client
+  keeps the full response body so S3C014 can see dashboard `data-testid` attributes past 400
+  characters.
+- `notes/checks/stage3_loss.py` — `make_quarter` closure uses only versions released on or
+  before the reporting scan's day (§8 `unknown_release`); `Oracle.tops` adds the top-level
+  package name to `via`, not the visited node; `_audit` projects both sides to the same fields
+  including `via`.
+- Registry `notes/requirements-stage3.md`, contract `notes/stage-3-contract.md`, run
+  instructions `notes/checks/README.md` unchanged from prep.
 
-## Artifact self-checks (foreground)
+## Artifact self-checks (foreground, after repair)
 - `python -m py_compile notes/checks/stage3_checks.py notes/checks/stage3_loss.py` clean.
 - `stage3_checks.py --list` enumerates 43 checks.
-- `stage3_loss.py self-test` PASS: generation at full stated volume for all 17 named kinds;
-  full simulation on `mixed`, `requires` and `yanks-freezes`; 3,660 requirement edges, non-empty
-  `via` and `as_of` snapshots; every starting-policy plan valid. Counts: 300 deployments, 20
-  teams, 100 packages, 3,000 releases, 600 advisories, 180 days, 68 yanks, 47 freezes.
-- No service existed, so no HTTP/UI/grader run was made. The tractability bounds in the scorer
-  are recorded in `notes/stage-3-contract.md`.
+- `stage3_loss.py self-test` PASS: full-size generation for all 17 kinds, full simulation,
+  3,660 requirement edges, 9,905 non-empty `via` rows, 300/20/100/3,000/600/180 counts,
+  68 yanks, 47 freezes, starting-policy loss 1,254,842,177.
 
-## Grader contract (observed from the harness)
-`--stage 3` builds `stage-3/` as the service, builds locked `stage-2/` as the upgrade source
-(`--previous-base-url`), runs cumulative suites 1–3 against the stage-3 service, and runs the
-stage-4 overshoot probe (amendments, withdrawals, late scans, acceptances, `since`, `known`).
-Health 200 with `status=ok` in 60 s; isolated network with no outbound access; SIGKILL restart
-from control dir; 1 s per request / 10 s reset and import; 2 vCPU / 3 GiB; full volume as above.
-A verdict needs a completed schema-2 report for the exact SHA with `overshoot=null` and
-`claimed_stage=3`. Stage 4 features must not be implemented in `stage-3/`.
+## Verification plan
+- Official checker once from a standalone clean clone at the final full SHA (a worktree's
+  `.git` pointer cannot be resolved by WSL git; use a clone, as in Stages 1 and 2).
+- Own checks twice at the same full SHA from a clean copy, `--heavy --ui`, SIGKILL control-dir
+  watcher, stage-2→stage-3 import; dashboard inspected at desktop and phone width.
+- Paired Stage 3 quarter loss on the validation split at full stated volume, all named kinds
+  and mid-period events; held-out split stays UNRUN until the post-freeze final run.
 
 ## Open items
-- Builder starts only on the Lead's implementation handoff naming the prepared checks and the
-  starting revision. Do not run any Stage 3 verdict before that handoff.
+- Verification not yet run. Do not carry a PASS from an older revision or another seat.
 
 ## Next action
-Post "prep done" in the room with the full commit SHA, registry path and contract summary,
-tagging Lead; read the room back once; then hold for the next Lead handoff. On wake-up re-read
-this file and `git log`.
+Commit the repaired tools and state/usage notes, then run the official checker once and the own
+checks twice, all in the foreground with time limits; post the baseline verdict with the exact
+final full SHA. On wake-up re-read this file and `git log`.
