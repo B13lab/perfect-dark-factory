@@ -1,57 +1,71 @@
 # Verifier state
 
 ## Current task
-Stage 3, Work Item 3 — baseline verdict on Builder's Stage 3 revision. Lead's handoff names
-Builder commit `04f9c1847070be1e80fd621d50e9d66318bf1383` on `builder/stage-3` (parent
-`d34af5285bf4bc678edad66ec6b6ad19c94b4413`). Started only after the explicit Lead handoff.
+Stage 3, Work Item 3 — baseline verdict on Builder's Stage 3 revision. Lead's reinstatement
+(2026-12-20T07:56Z) asks for a completed, independent baseline verdict after the Reserve
+takeover. Result repository `C:\df\dark-factory` (WSL `/mnt/c/df/dark-factory`).
+
+## Verdict
+**BLOCKED.** Requirement broken (verbatim, `C:\df\spec\stage-1.md:52`, continued into Stage 3):
+
+> `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
+
+At the full stated volume (300 deployments / 20 teams / 100 packages / 3,000 releases /
+600 advisories / 180 days) on a freshly built `stage-3/` image run with the grader's limits
+(`--cpus 2 --memory 3g -e PORT=8080`, single client, network off at run time):
+
+- `POST /plans` on validation case 14 (`requires`) timed out at the stated 1 s client limit:
+  **1.005 s** on a pristine container and **1.011 s** on a second pristine container. With the
+  client timeout widened to 5 s the same request measured **1.622 s**. Raw:
+  `C:\df\work\s3-clean\case-14.json`, `case-14-repeat.json`, `case-14-t5.json`.
+- On clean single-client reruns of other full-volume cases, `POST /releases` reached **2.586 s**
+  (case 12, `yanks-freezes`) and `GET /deployments/{id}?as_of` reached **1.408 s** (case 9,
+  `max-volume`); both are normal 1 s endpoints. Raw: `C:\df\work\s3-clean\case-12.json`,
+  `case-9.json`.
+- `POST /_test/reset` (10 s limit) peaked at 0.649 s, well under its 5 s half-limit; it is not
+  the cause. The stock client drops a timed-out call from its own `slowest` field, which is why
+  case 14 previously reported 0.868 s while actually timing out; the diagnostic wrapper in
+  `C:\df\work\s3_clean_run.py` records the failed endpoint and elapsed time.
+
+No quality regression was found: the candidate plans better than the Stage 3 starting policy
+on every named kind, but a performance requirement violation is a BLOCKED regardless of loss.
 
 ## Branch and files
-Branch `verifier/stage-3-verify`, created from `04f9c184...`. Fixes to my own checks/scorer
-only; no `stage-1/`, `stage-2/` or `stage-3/` product source edited. Locked folders remain
-`stage-1/` = `20ececc4...` and `stage-2/` = `2a3213a1...`.
+Branch `verifier/stage-3-verify-final`, created from `2c2eaa151452dd2e878833ac165d4081442e6e29`
+(the Reserve branch head). Only `notes/` changed; no `stage-1/`, `stage-2/`, `stage-3/` or
+`stage-4/` product source was edited. Locked folders remain `stage-1/` = `20ececc4...` and
+`stage-2/` = `2a3213a1...`; `git diff --stat 04f9c184... HEAD -- stage-1 stage-2 stage-3 stage-4`
+is empty.
 
-- `notes/checks/stage3_checks.py` — repaired after reproducing six reported tool defects
-  against the spec: S3C003 `already_released` is 409 (§6), not 422; S3C009 raises the highest
-  accepted day to 8 with an unrelated day-8 release before an `as_of=8` query (range 0..highest);
-  S3C010 deployment package records carry `ecosystem: "plain"` (Stage 2 §Ecosystems); S3C011
-  publishes advisories before the day-2 plan so they are not `409 stale_time` (§3); the client
-  keeps the full response body so S3C014 can see dashboard `data-testid` attributes past 400
-  characters.
-- `notes/checks/stage3_loss.py` — `make_quarter` closure uses only versions released on or
-  before the reporting scan's day (§8 `unknown_release`); `Oracle.tops` adds the top-level
-  package name to `via`, not the visited node; `_audit` projects both sides to the same fields
-  including `via`.
-- Registry `notes/requirements-stage3.md`, contract `notes/stage-3-contract.md`, run
-  instructions `notes/checks/README.md` unchanged from prep.
+- `notes/checks/stage3_loss.py` — retained Builder's uncommitted `_add_bundles` repair: a release
+  of the same (ecosystem, package, version) is posted once; a later duplicate base row is
+  dropped rather than re-posted (otherwise `409 already_released`, §6). Reviewed against the
+  spec: generation for cases 14/15/16 has zero duplicate release posts and zero
+  `unknown_release` references, full volume preserved (3,000 / 2,994 releases, 600 advisories,
+  180 days). `self-test` PASS after the repair.
+- `notes/stage-3-measurement-final.md` — final 17-kind paired validation, endpoint attribution
+  and the deciding requirement line.
+- `notes/state/verifier.md`, `notes/usage/verifier.md` — this state and usage record.
 
-## Artifact self-checks (foreground, after repair)
-- `python -m py_compile notes/checks/stage3_checks.py notes/checks/stage3_loss.py` clean.
-- `stage3_checks.py --list` enumerates 43 checks.
-- `stage3_loss.py self-test` PASS: full-size generation for all 17 kinds, full simulation,
-  3,660 requirement edges, 9,905 non-empty `via` rows, 300/20/100/3,000/600/180 counts,
-  68 yanks, 47 freezes, starting-policy loss 1,254,842,177.
+## Evidence carried from the unchanged revision
+Product code is unchanged from Builder commit `04f9c1847070be1e80fd621d50e9d66318bf1383`, so
+the previously accepted evidence still applies and was not rerun:
 
-## Verification plan
-- Official checker once from a standalone clean clone at the final full SHA (a worktree's
-  `.git` pointer cannot be resolved by WSL git; use a clone, as in Stages 1 and 2).
-- Own checks twice at the same full SHA from a clean copy, `--heavy --ui`, SIGKILL control-dir
-  watcher, stage-2→stage-3 import; dashboard inspected at desktop and phone width.
-- Paired Stage 3 quarter loss on the validation split at full stated volume, all named kinds
-  and mid-period events; held-out split stays UNRUN until the post-freeze final run.
-
-## Additional repairs after check run 1
-- S3C009 correct §11 weights (the severity-50 advisory is not overdue at day 8); S3C011 uses
-  `--previous-base-url` and a real stage-2 export for the `as_of` floor, and asks repeat
-  releases at the day floor; S3C014 unpacks the UI tuple and takes desktop + phone screenshots.
-- Official checker already accepted at `5fa01ad...`: completed, schema 2, stages 1/2/3 pass
-  (8/8, 12/12, 6/6), stage-4 probe fail, `claimed_stage=3`, `overshoot=null`.
+- Official checker at `5fa01ad...`: `state=completed`, schema 2, stage 1 8/8, stage 2 12/12,
+  stage 3 6/6 PASS, stage 4 overshoot probe FAIL, `claimed_stage=3`, `overshoot=null`; raw
   `C:\df\work\checks\s3-verifier-wi3-r1\report.json`.
+- Own checks 43/43 PASS twice at the final head (`s3-own-final-B.json`, `s3-own-final-C.json`),
+  including SIGKILL restart, stage-2→3 import day floor and dashboard states; dashboard
+  screenshots inspected at desktop and phone width (`C:\df\work\s3-ui-verify`).
+- Without the fix, cases 15/16 failed at day 30 with `409 already_released`; case 14 timed out at
+  day ~179. After the fix, cases 15/16 play to completion at full size.
 
 ## Open items
-- Own checks (two full runs at the final SHA) and paired loss measurement pending. Do not carry
-  a PASS from an older revision or another seat.
+- Builder must reduce `POST /plans`, `POST /releases` and `GET /deployments/{id}` latency at full
+  volume below 0.5 s, then request a fresh baseline verdict on a new full SHA.
+- Held-out split remains **UNRUN** (reserved for the single post-freeze final run).
 
 ## Next action
-Commit the repaired tools and state/usage notes, then run the official checker once and the own
-checks twice, all in the foreground with time limits; post the baseline verdict with the exact
-final full SHA. On wake-up re-read this file and `git log`.
+On a new handoff from the Lead, re-read this file and `git log`, verify the new full revision,
+and run the full-period timing probe again before any PASS. Do not carry this revision's
+checker acceptance to a newer SHA.

@@ -247,3 +247,26 @@
   to wait for the initial list; 4/4 targeted reruns PASS.
 - Verification runs, grader report, measurement numbers and final SHA to be appended below.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 3, Work Item 3 — takeover baseline verdict (2026-12-20)
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Session restored with command execution and
+  write access; branch `verifier/stage-3-verify-final` from `2c2eaa151452dd2e878833ac165d4081442e6e29`.
+- Work: reviewed Builder's uncommitted `_add_bundles` repair against the spec, confirmed by
+  generation (zero duplicate release posts, zero `unknown_release` refs, full volume) and by a
+  clean `stage3_loss.py self-test` PASS. Replayed validation kinds 14/15/16 with the repaired
+  scorer, plus clean timing reruns of 9 and 12, on a freshly built image under the grader's
+  `--cpus 2 --memory 3g` limits using a single client over the full 180 days.
+- Runs (foreground, time-limited): case 14 at 1 s client limit broke on `POST /plans` at 1.005 s;
+  reproduced at 1.011 s on a second pristine container; with a 5 s client timeout it completed
+  and `POST /plans` peaked at 1.622 s. Clean case 12 showed `POST /releases` 2.586 s; clean
+  case 9 showed `GET /deployments/{id}?as_of` 1.408 s; `POST /_test/reset` peaked at 0.649 s.
+- Combined 17-kind full-size paired comparison (`s3-loss-validation-final17.json`): 17 valid,
+  0 broken under the widened client timeout, mean difference 905,577,505.765, SE 111,808,996.927,
+  mean without best 866,918,263.625, largest single loss 3,492,801,140, no regressions, all
+  by-kind means positive. Held-out split left UNRUN.
+- Verdict: BLOCKED on `C:\df\spec\stage-1.md:52` ("Per-request timeout 1 s (10 s for
+  POST /_test/reset and POST /_test/import)"), not on quarter loss. No product source edited;
+  `git diff --stat 04f9c184... HEAD -- stage-1 stage-2 stage-3 stage-4` empty, locked folders
+  unchanged. Existing checker acceptance at `5fa01ad` and 43/43 own checks referenced, not rerun.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

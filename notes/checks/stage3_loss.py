@@ -187,16 +187,30 @@ def _add_bundles(q: dict, seed: int, kind: str) -> None:
     lib, api, worker = [k.split("/", 1)[1] for k in wren]
     day = min(30, len(q["days"]) - 2)
     events = q["days"][day]
+
+    def add_release(package: str, version: str, requires: list) -> None:
+        # A release of the same version (not merely the same text; wren build metadata is
+        # ignored, stage-2 "Versions") must not be posted twice: the service rightly
+        # refuses the second as already_released. Skip the bundle row when the version
+        # was already released by the bundle day; drop a later base row when the bundle
+        # release supersedes it.
+        for other in q["days"]:
+            for row in list(other["releases"]):
+                if row.get("ecosystem") != "wren" or row["package"] != package \
+                        or not same("wren", row["version"], version):
+                    continue
+                if other["day"] <= day:
+                    return
+                other["releases"].remove(row)
+        events["releases"].append({"ecosystem": "wren", "package": package,
+                                   "version": version, "day": day, "requires": requires})
+
     for package in (lib, api, worker):
-        events["releases"].append({"ecosystem": "wren", "package": package, "version": "1.0.0",
-                                   "day": day, "requires": []})
-    events["releases"].extend([
-        {"ecosystem": "wren", "package": lib, "version": "1.1.0", "day": day, "requires": []},
-        {"ecosystem": "wren", "package": api, "version": "2.0.0", "day": day,
-         "requires": [{"package": lib, "range": {"introduced": "1.1.0", "fixed": None}}]},
-        {"ecosystem": "wren", "package": worker, "version": "2.0.0", "day": day,
-         "requires": [{"package": lib, "range": {"introduced": "1.1.0", "fixed": "9.9.9"}}]},
-    ])
+        add_release(package, "1.0.0", [])
+    add_release(lib, "1.1.0", [])
+    add_release(api, "2.0.0", [{"package": lib, "range": {"introduced": "1.1.0", "fixed": None}}])
+    add_release(worker, "2.0.0",
+                [{"package": lib, "range": {"introduced": "1.1.0", "fixed": "9.9.9"}}])
     aid = f"S3B-{seed % 100000}"
     events["advisories"].append({"advisory_id": aid, "ecosystem": "wren", "package": lib,
                                  "ranges": [{"introduced": None, "fixed": "1.1.0"}],
