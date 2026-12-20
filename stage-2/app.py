@@ -884,42 +884,87 @@ class Store:
             if options:
                 group_options.append((best_net, did, eco, pkg, options))
         group_options.sort(key=lambda c: (-c[0], c[1], c[2], c[3]))
-        upgrades = []
-        used_targets = set()   # (eco, pkg, okey) for non-plain targets already paid for
-        slots_used = 0
-        for best_net, did, eco, pkg, options in group_options:
-            best = options[0]
-            for opt in options:
-                if opt[0] > best[0]:
-                    best = opt
-            if eco == "plain":
+
+        def allocate(baseline_rides_only, marginal):
+            """One allocation pass over the ranked groups.
+
+            baseline_rides_only reproduces the previous policy exactly: a group
+            rides a bought target only when its own best target is that bought
+            target, pays for its best while slots remain, and rides the best
+            bought option only once the budget is spent.
+            Otherwise a group also rides a bought target that already achieves
+            its best net (the same exposures close and the same ones open, so
+            the slot is kept for another closable group), and — only when the
+            day is binding and the sacrifice is smaller than the net of the
+            first group the plain allocation leaves unserved — rides the best
+            bought option with a positive net.
+            """
+            upgrades = []
+            used_targets = set()
+            slots_used = 0
+            first_unserved = None
+            for best_net, did, eco, pkg, options in group_options:
+                best = options[0]
+                for opt in options:
+                    if opt[0] > best[0]:
+                        best = opt
+                if eco == "plain":
+                    if slots_used < slots:
+                        upgrades.append({"deployment_id": did, "ecosystem": eco,
+                                         "package": pkg, "version": best[2]})
+                        slots_used += 1
+                    elif first_unserved is None:
+                        first_unserved = best_net
+                    continue
+                target = (eco, pkg, best[1])
+                if target in used_targets:
+                    upgrades.append({"deployment_id": did, "ecosystem": eco,
+                                     "package": pkg, "version": best[2]})
+                    continue
+                paid_best = None
+                for opt in options:
+                    if (eco, pkg, opt[1]) in used_targets \
+                            and (paid_best is None or opt[0] > paid_best[0]):
+                        paid_best = opt
+                if paid_best is not None and not baseline_rides_only \
+                        and marginal is not None and paid_best[0] >= best[0]:
+                    # A version another group bought already achieves this
+                    # group's best net: same closures, same new openings, so
+                    # the upgrade rides for free and the slot stays free.
+                    upgrades.append({"deployment_id": did, "ecosystem": eco,
+                                     "package": pkg, "version": paid_best[2]})
+                    continue
+                if paid_best is not None and not baseline_rides_only \
+                        and slots_used < slots and marginal is not None \
+                        and paid_best[0] > 0 and best[0] - paid_best[0] < marginal:
+                    # The budget binds: keep this slot for a later closable
+                    # group whose net exceeds what riding costs this group.
+                    upgrades.append({"deployment_id": did, "ecosystem": eco,
+                                     "package": pkg, "version": paid_best[2]})
+                    continue
                 if slots_used < slots:
                     upgrades.append({"deployment_id": did, "ecosystem": eco,
                                      "package": pkg, "version": best[2]})
+                    used_targets.add(target)
                     slots_used += 1
-                continue
-            target = (eco, pkg, best[1])
-            if target in used_targets:
-                upgrades.append({"deployment_id": did, "ecosystem": eco,
-                                 "package": pkg, "version": best[2]})
-            elif slots_used < slots:
-                upgrades.append({"deployment_id": did, "ecosystem": eco,
-                                 "package": pkg, "version": best[2]})
-                used_targets.add(target)
-                slots_used += 1
-            else:
-                # Slot budget spent: a free sharing upgrade is still worthwhile
-                # when its own net is positive.
-                sharing = [opt for opt in options if (eco, pkg, opt[1]) in used_targets]
-                if sharing:
-                    pick = sharing[0]
-                    for opt in sharing:
-                        if opt[0] > pick[0]:
-                            pick = opt
-                    if pick[0] > 0:
-                        upgrades.append({"deployment_id": did, "ecosystem": eco,
-                                         "package": pkg, "version": pick[2]})
-        return upgrades
+                elif paid_best is not None and paid_best[0] > 0:
+                    upgrades.append({"deployment_id": did, "ecosystem": eco,
+                                     "package": pkg, "version": paid_best[2]})
+                    if first_unserved is None:
+                        first_unserved = best_net
+                elif first_unserved is None:
+                    first_unserved = best_net
+            return upgrades, used_targets, slots_used, first_unserved
+
+        # Detect binding with the previous policy, then allocate with the
+        # slot-saving rides. A non-binding day keeps the previous behaviour
+        # exactly; rides apply only where the budget binds.
+        _b_ups, _b_used, _b_spent, unserved_net = allocate(True, None)
+        if unserved_net is None:
+            _c_ups, _c_used, _c_spent, _c_unserved = allocate(True, None)
+        else:
+            _c_ups, _c_used, _c_spent, _c_unserved = allocate(False, unserved_net)
+        return _c_ups
 
 
 # --------------------------------------------------------------- http layer
