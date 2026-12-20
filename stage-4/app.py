@@ -965,13 +965,32 @@ class Store:
              "packages": [dict(pk) for pk in h["packages"]]} for h in p.get("scan_history", [])]
         self.exposure_history = [dict(h) for h in p.get("exposure_history", [])]
         self._replay_cache = {}
+        self._replay_sorted = {}
+        # Replay-relevant version counters. _replay_version bumps only when
+        # a scan is recorded or an advisory revision (publish/amend/withdraw)
+        # is inserted -- the only inputs of exposures_replay -- so replay
+        # and sorted-key caches survive unrelated accepted requests
+        # (releases, yanks, plans, tokens, acceptances, exploited flags).
+        # _dep_scan_ver bumps per deployment on its scans; _aid_ver bumps
+        # per advisory on its revisions and exploited flags. Counters are
+        # monotone within a state lifetime and all caches below reset on
+        # every whole-state build, so a counter value identifies the exact
+        # inserted history it was taken from.
+        self._replay_version = 0
+        self._dep_scan_ver = {}
+        self._aid_ver = {}
         # Cross-request caches (reset on every whole-state build):
         # _opened_cache maps a pair history fingerprint to its opened_day;
-        # _adv_state_cache maps (aid, day, seq_limit, event_version) to the
+        # _adv_state_cache maps (aid, day, seq_limit, aid version) to the
         # advisory state dict those inputs fully determine.
         self._opened_cache = {}
         self._adv_state_cache = {}
         self._known_limit_cache = {}
+        self._packages_at_cache = {}
+        self._scan_timeline = {}
+        self._scan_timeline_ver = {}
+        self._scan_changes_cache = {}
+        self._rev_seg_cache = {}
         self._exp_dirty = True
         # Per-deployment indexes sorted by moment (day, acceptance seq), so
         # an `as_of` read bisects one deployment's entries instead of
@@ -1342,6 +1361,8 @@ class Store:
             pos -= 1
         entries.insert(pos, (day, seq, listing))
         days.insert(pos, day)
+        self._dep_scan_ver[did] = self._dep_scan_ver.get(did, 0) + 1
+        self._replay_version += 1
 
     def _record_exposure(self, did, aid, day, action, row):
         # Retained for payload compatibility; Stage 4 derives exposures by
@@ -1376,11 +1397,16 @@ class Store:
         return any(lo <= day <= hi for lo, hi in self.frozen_by_dep.get(did, ()))
 
     # ---------- Stage 4 moment state ----------
+    def _bump_aid_version(self, aid, replay=False):
+        self._aid_ver[aid] = self._aid_ver.get(aid, 0) + 1
+        if replay:
+            self._replay_version += 1
+
     def advisory_state_at(self, aid, day, seq_limit=INF):
         """Advisory value at the end of `day` over moments with seq < limit:
         active flag, effective ranges (parsed), severity, and the exploited
         `since` day in force (None when not exploited by then)."""
-        cache_key = (aid, day, seq_limit, self.event_version)
+        cache_key = (aid, day, seq_limit, self._aid_ver.get(aid, 0))
         hit = self._adv_state_cache.get(cache_key)
         if hit is not None:
             return hit
@@ -1457,14 +1483,15 @@ class Store:
             adv["severity"] = severity
         adv["amended_day"] = amended
         adv["withdrawn_day"] = withdrawn
-        self._adv_state_cache.clear()
+        self._bump_aid_version(aid, replay=True)
         self.conn.execute(
             "UPDATE advisories SET ranges=?, severity=?, amended_day=?, withdrawn_day=? "
             "WHERE advisory_id=?",
             (json.dumps(adv["ranges"]), adv["severity"], amended, withdrawn, aid))
 
-    def weight_on(self, did, aid, exp, day, criticality=None, seq_limit=INF, state=None):
-        if self.accepted_until_at(did, aid, day, seq_limit) is not None:
+    def weight_on(self, did, aid, exp, day, criticality=None, seq_limit=INF, state=None,
+                  assume_unaccepted=False):
+        if not assume_unaccepted and self.accepted_until_at(did, aid, day, seq_limit) is not None:
             return 0
         if state is None:
             state = self.advisory_state_at(aid, day, seq_limit)
@@ -1531,18 +1558,117 @@ class Store:
 
     def packages_at(self, did, day, seq_limit=INF):
         """(packages_dict, last_scan_day) from the scan with the greatest
-        moment at most `day` (and seq < limit)."""
+        moment at most `day` (and seq < limit). Cached per (deployment,
+        day, limit, deployment scan version); scans are insert-only, so a
+        later scan for this deployment changes the version and forces
+        recomputation. Callers must not mutate the returned dict."""
+        cache_key = (did, day, seq_limit, self._dep_scan_ver.get(did, 0))
+        hit = self._packages_at_cache.get(cache_key)
+        if hit is not None:
+            return hit
         days = self.scan_days_by_dep.get(did)
         if not days:
-            return {}, None
+            result = ({}, None)
+            self._packages_at_cache[cache_key] = result
+            return result
         i = bisect.bisect_right(days, day) - 1
         entries = self.scan_by_dep[did]
+        result = ({}, None)
         while i >= 0:
             found_day, sq, listing = entries[i]
             if sq < seq_limit:
-                return {(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}, found_day
+                result = ({(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}, found_day)
+                break
             i -= 1
-        return {}, None
+        if len(self._packages_at_cache) > 20000:
+            self._packages_at_cache.clear()
+        self._packages_at_cache[cache_key] = result
+        return result
+
+    def _dep_scan_timeline(self, did):
+        """{pkgkey: [(day, seq, version-or-None), ...]} over all of the
+        deployment's scans in moment order, built in one pass over the
+        scan listings and cached until the deployment's next scan. An
+        entry is recorded for every scan: the listed version, or None
+        when the package is absent from that scan."""
+        ver = self._dep_scan_ver.get(did, 0)
+        if self._scan_timeline_ver.get(did) != ver:
+            timeline = {}
+            prev = {}
+            for sday, sseq, listing in self.scan_by_dep.get(did, ()):
+                cur = {(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}
+                for pk in prev:
+                    if pk not in cur:
+                        timeline.setdefault(pk, []).append((sday, sseq, None))
+                for pk, v in cur.items():
+                    timeline.setdefault(pk, []).append((sday, sseq, v))
+                prev = cur
+            self._scan_timeline[did] = timeline
+            self._scan_timeline_ver[did] = ver
+        return self._scan_timeline[did]
+
+    def _scan_changes(self, did, pkgkey, seq_limit):
+        """Version-change moments of one package of one deployment over
+        scans with seq < seq_limit, in moment order. Holding can only
+        flip at these moments. A `day` bound selects a prefix of this
+        list, and prefixing commutes with change compression (earlier
+        moments are unchanged), so the list is built once per
+        (deployment, package, limit, scan version) and reused for every
+        as_of day."""
+        cache_key = (did, pkgkey, seq_limit, self._dep_scan_ver.get(did, 0))
+        hit = self._scan_changes_cache.get(cache_key)
+        if hit is not None:
+            return hit
+        out = []
+        running = None
+        for mday, mseq, ver in self._dep_scan_timeline(did).get(pkgkey, ()):
+            if mseq >= seq_limit or ver == running:
+                continue
+            running = ver
+            out.append((mday, mseq, ver))
+        if len(self._scan_changes_cache) > 200000:
+            self._scan_changes_cache.clear()
+        self._scan_changes_cache[cache_key] = out
+        return out
+
+    def _rev_segments(self, aid, seq_limit):
+        """[(day, seq, active, parsed_ranges)] over one advisory's
+        revisions with seq < limit, compressed to moments where the
+        holding-relevant state (active flag, effective ranges) changes.
+        Cached per (advisory, limit, advisory version); a `day` bound
+        selects a prefix, as for _scan_changes."""
+        cache_key = (aid, seq_limit, self._aid_ver.get(aid, 0))
+        hit = self._rev_seg_cache.get(cache_key)
+        if hit is not None:
+            return hit
+        adv = self.advisories[aid]
+        eco = adv["ecosystem"]
+        out = []
+        published = withdrawn = False
+        eff_ranges = None
+        parsed = None
+        for d, sq, kind, ranges, _sev in self.revisions.get(aid, ()):
+            if sq >= seq_limit:
+                continue
+            if kind == "pub":
+                published = True
+                if ranges is not eff_ranges:
+                    eff_ranges = ranges
+                    parsed = ranges_parsed(eco, eff_ranges) if eff_ranges else []
+            elif kind == "amend":
+                if ranges is not None and ranges is not eff_ranges:
+                    eff_ranges = ranges
+                    parsed = ranges_parsed(eco, eff_ranges) if eff_ranges else []
+            elif kind == "withdraw":
+                withdrawn = True
+            seg = (d, sq, published and not withdrawn, parsed)
+            if out and out[-1][2] == seg[2] and out[-1][3] == seg[3]:
+                continue
+            out.append(seg)
+        if len(self._rev_seg_cache) > 100000:
+            self._rev_seg_cache.clear()
+        self._rev_seg_cache[cache_key] = out
+        return out
 
     def packages_at_map(self, day, seq_limit=INF):
         """{did: {pkgkey: version}} from the latest scan at most `day` per deployment."""
@@ -1553,29 +1679,42 @@ class Store:
                 out[did] = pkgs
         return out
 
+    def _replay_cache_key(self, day, seq_limit):
+        return (day, seq_limit, self._replay_version)
+
+    def replay_sorted_keys(self, day, seq_limit=INF):
+        """Sorted (did, aid) keys of the cached replay at (day, limit),
+        computed once per replay version so paged reads do not re-sort
+        every exposure on every request."""
+        key = self._replay_cache_key(day, seq_limit)
+        hit = self._replay_sorted.get(key)
+        if hit is None:
+            hit = sorted(self.exposures_replay(day, seq_limit))
+            self._replay_sorted[key] = hit
+        return hit
+
     def exposures_replay(self, day, seq_limit=INF):
         """{(did, aid): row} holding at the end of `day` over moments with
         seq < seq_limit, with opened_day found by walking each holding
         pair's scan/revision moments in (day, seq) order. Results are
-        cached per (day, limit) keyed by the event version; callers must
-        not mutate the returned rows."""
-        key = (day, seq_limit, self.event_version)
+        cached per (day, limit, replay version); the replay version bumps
+        only on scan/revision inserts, the replay's only inputs, so the
+        cache survives unrelated accepted requests. Callers must not
+        mutate the returned rows."""
+        key = self._replay_cache_key(day, seq_limit)
         hit = self._replay_cache.get(key)
         if hit is not None:
             return hit
         out = {}
         state_cache = {}
-        # Per-replay shared structures for _pair_opened_day: the version of
-        # one package across one deployment's included scans, the revision
-        # segments of one advisory, and history fingerprints (included
-        # moment count and acceptance-sequence sum for one deployment's
-        # scans / one advisory's revisions). Scans and revisions are only
-        # ever inserted within a state lifetime, so a fingerprint changes
-        # whenever the included history does; unchanged pairs reuse their
-        # opened_day from _opened_cache across requests instead of
-        # re-walking their whole history on every plan.
-        scan_ver_cache = {}
-        rev_seg_cache = {}
+        # History fingerprints (included moment count and acceptance-
+        # sequence sum for one deployment's scans / one advisory's
+        # revisions, at this day and limit). Scans and revisions are only
+        # ever inserted within a state lifetime, and for a fixed limit the
+        # included sets are nested as the day grows, so equal fingerprints
+        # at the same limit identify the same included history and the
+        # pair's opened_day is reused across requests instead of
+        # re-walking its history on every replay.
         dep_fp_cache = {}
         aid_fp_cache = {}
 
@@ -1617,21 +1756,39 @@ class Store:
                 aid_fp_cache[aid] = fp
             return fp
 
-        pair_caches = (scan_ver_cache, rev_seg_cache, dep_fp, aid_fp)
-
+        # Per-package active advisory states (with each advisory's history
+        # fingerprint) and per-(advisory, version) inside results are
+        # shared across deployments within this replay: the candidate
+        # pairs of a package differ only by the running version, and
+        # running versions repeat across deployments.
+        adv_info_cache = {}
+        inside_cache = {}
         for did in self.deployments:
             running, _found = self.packages_at(did, day, seq_limit)
             if not running:
                 continue
+            dfp = dep_fp(did)
             for pkgkey, ver in running.items():
                 eco, pkg = pkgkey
                 vt = parse_version(eco, ver)
-                for aid in self.adv_by_pkg.get(pkgkey, ()):
-                    state = state_at(aid)
-                    if not state["active"] or not inside_parsed(vt, state["ranges_parsed"]):
+                infos = adv_info_cache.get(pkgkey)
+                if infos is None:
+                    infos = []
+                    for aid in self.adv_by_pkg.get(pkgkey, ()):
+                        state = state_at(aid)
+                        if state["active"]:
+                            infos.append((aid, state, aid_fp(aid)))
+                    adv_info_cache[pkgkey] = infos
+                for aid, state, afp in infos:
+                    ikey = (aid, vt)
+                    inside = inside_cache.get(ikey)
+                    if inside is None:
+                        inside = inside_parsed(vt, state["ranges_parsed"])
+                        inside_cache[ikey] = inside
+                    if not inside:
                         continue
-                    opened = self._pair_opened_day(did, aid, pkgkey, day, seq_limit, state,
-                                                   pair_caches)
+                    opened = self._pair_opened_day(
+                        did, aid, pkgkey, day, seq_limit, dfp, afp)
                     out[(did, aid)] = {
                         "ecosystem": eco, "package": pkg, "version": ver,
                         "opened_day": opened,
@@ -1639,68 +1796,29 @@ class Store:
                     }
         if len(self._replay_cache) > 64:
             self._replay_cache.clear()
+            self._replay_sorted.clear()
         self._replay_cache[key] = out
+        self._replay_sorted[key] = sorted(out)
         return out
 
-    def _pair_opened_day(self, did, aid, pkgkey, day, seq_limit, end_state, pair_caches=None):
+    def _pair_opened_day(self, did, aid, pkgkey, day, seq_limit, dep_fp_val, aid_fp_val):
         """Day of the first moment of the current continuous holding run of
-        this pair, walking its scan and revision moments up to `day`. With
-        pair_caches (from one exposures_replay call) the per-package scan
-        versions and per-advisory revision segments are built once and
-        shared across pairs, moments that change neither the running
-        version nor the advisory state are skipped (holding cannot flip
-        at them), and results are reused across requests when both
-        histories are unchanged (fingerprint cache)."""
+        this pair, walking its version-change and revision-segment
+        moments up to `day` (see _scan_changes/_rev_segments: holding can
+        only flip at those moments, and a day bound selects a prefix).
+        Results are reused across requests when both included histories
+        are unchanged (fingerprint cache at the same seq_limit); only a
+        pair that actually opens is cached, so the fallback day for a
+        pair that never opens is never reused at a different day."""
         eco = pkgkey[0]
-        cache_key = None
-        scan_ver_cache = rev_seg_cache = None
-        if pair_caches is not None:
-            scan_ver_cache, rev_seg_cache, dep_fp, aid_fp = pair_caches
-            cache_key = (did, aid, dep_fp(did), aid_fp(aid))
-            hit = self._opened_cache.get(cache_key)
-            if hit is not None:
-                return hit
-        scans = scan_ver_cache.get((did, pkgkey)) if scan_ver_cache is not None else None
-        if scans is None:
-            scans = []
-            for d, sq, listing in self.scan_by_dep.get(did, ()):
-                if d > day:
-                    break
-                if sq >= seq_limit:
-                    continue
-                ver = None
-                for pk in listing:
-                    if (pk["ecosystem"], pk["package"]) == pkgkey:
-                        ver = pk["version"]
-                        break
-                scans.append((d, sq, ver))
-            if scan_ver_cache is not None:
-                scan_ver_cache[(did, pkgkey)] = scans
-        segs = rev_seg_cache.get(aid) if rev_seg_cache is not None else None
-        if segs is None:
-            segs = []
-            published = withdrawn = False
-            eff_ranges = None
-            parsed = None
-            for d, sq, kind, ranges, _sev in self.revisions.get(aid, ()):
-                if d > day:
-                    break
-                if sq >= seq_limit:
-                    continue
-                if kind == "pub":
-                    published = True
-                    if ranges is not eff_ranges:
-                        eff_ranges = ranges
-                        parsed = ranges_parsed(eco, eff_ranges) if eff_ranges else []
-                elif kind == "amend":
-                    if ranges is not None and ranges is not eff_ranges:
-                        eff_ranges = ranges
-                        parsed = ranges_parsed(eco, eff_ranges) if eff_ranges else []
-                elif kind == "withdraw":
-                    withdrawn = True
-                segs.append((d, sq, published and not withdrawn, parsed))
-            if rev_seg_cache is not None:
-                rev_seg_cache[aid] = segs
+        cache_key = (did, aid, seq_limit, dep_fp_val, aid_fp_val)
+        hit = self._opened_cache.get(cache_key)
+        if hit is not None:
+            return hit
+        scans = self._scan_changes(did, pkgkey, seq_limit)
+        segs = self._rev_segments(aid, seq_limit)
+        send = bisect.bisect_right(scans, (day, INF))
+        rend = bisect.bisect_right(segs, (day, INF))
         running_ver = None
         active = False
         seg_parsed = None
@@ -1710,9 +1828,9 @@ class Store:
         si = ri = 0
         seed = self.seed_opened.get((did, aid))
         ver_key_cache = {}
-        while si < len(scans) or ri < len(segs):
-            take_scan = ri >= len(segs) or (
-                si < len(scans) and (scans[si][0], scans[si][1]) <= (segs[ri][0], segs[ri][1]))
+        while si < send or ri < rend:
+            take_scan = ri >= rend or (
+                si < send and (scans[si][0], scans[si][1]) <= (segs[ri][0], segs[ri][1]))
             if take_scan:
                 mday, _msq, ver = scans[si]
                 si += 1
@@ -1742,8 +1860,8 @@ class Store:
                 opened = None
             holding = now_holding
         result = opened if opened is not None else day
-        if cache_key is not None:
-            if len(self._opened_cache) > 100000:
+        if opened is not None:
+            if len(self._opened_cache) > 200000:
                 self._opened_cache.clear()
             self._opened_cache[cache_key] = result
         return result
@@ -1788,14 +1906,37 @@ class Store:
 
     # ---------- planner ----------
     def _future_integral(self, crit, severity, exploited_day, opened_day, day, gap):
+        # Closed form of the per-day sum: the exploited factor switches
+        # once (at exploited_day) and the overdue factor switches once
+        # (the day after the fix-by day), so the interval [day, day+gap)
+        # has at most three constant-factor segments. Same integer total.
+        if gap <= 0:
+            return 0
         due = fix_by_for(opened_day, severity)
-        total = 0
         base = crit * severity
-        for t in range(gap):
-            d = day + t
-            ef = 10 if (exploited_day is not None and exploited_day <= d) else 1
-            of = 5 if d > due else 1
-            total += base * ef * of
+        end = day + gap
+        if exploited_day is None:
+            switch_e = end
+        elif exploited_day < day:
+            switch_e = day
+        elif exploited_day > end:
+            switch_e = end
+        else:
+            switch_e = exploited_day
+        switch_o = due + 1
+        if switch_o < day:
+            switch_o = day
+        elif switch_o > end:
+            switch_o = end
+        first = switch_e if switch_e < switch_o else switch_o
+        second = switch_o if switch_e < switch_o else switch_e
+        total = 0
+        for lo, hi in ((day, first), (first, second), (second, end)):
+            if hi <= lo:
+                continue
+            ef = 10 if (exploited_day is not None and exploited_day <= lo) else 1
+            of = 5 if lo > due else 1
+            total += base * ef * of * (hi - lo)
         return total
 
     def compute_plan(self, day, slots):
@@ -1811,17 +1952,49 @@ class Store:
         # slots, which is what rule 4 requires of a plan under `slots`.
         self.refresh_exposures()
         weekday = day % 7
+        # accepted_until_at for this plan's day, memoized within the call:
+        # the same (deployment, advisory) pair is asked about by the
+        # grouping pass, the newly-open pass and the ranking pass.
+        acc_cache = {}
+
+        def accepted_on(did, aid):
+            key = (did, aid)
+            if key in acc_cache:
+                return acc_cache[key]
+            val = self.accepted_until_at(did, aid, day)
+            acc_cache[key] = val
+            return val
+
         groups = {}
         for (did, aid), exp in self.exposures.items():
-            if self.accepted_until_at(did, aid, day) is not None:
+            if accepted_on(did, aid) is not None:
                 continue   # rule 4: accepted on the plan day does not count
             groups.setdefault((did, exp["ecosystem"], exp["package"]), []).append((aid, exp))
 
+        # Windowed/frozen answers for this plan's day, memoized within
+        # the call: the grouping, gap and ranking passes ask about the
+        # same deployments repeatedly.
+        win_cache = {}
+        frozen_cache = {}
+
+        def frozen_cached(did, d):
+            key = (did, d)
+            val = frozen_cache.get(key)
+            if val is None:
+                val = self.frozen_on(did, d)
+                frozen_cache[key] = val
+            return val
+
         def windowed(did):
-            dep = self.deployments.get(did)
-            return dep is not None and weekday in dep["windows"] and not self.frozen_on(did, day)
+            val = win_cache.get(did)
+            if val is None:
+                dep = self.deployments.get(did)
+                val = dep is not None and weekday in dep["windows"] and not frozen_cached(did, day)
+                win_cache[did] = val
+            return val
 
         cand_cache = {}
+        cand_keys_cache = {}
 
         def candidates(did, pkgkey):
             if (did, pkgkey) in cand_cache:
@@ -1833,10 +2006,20 @@ class Store:
                 if running is not None:
                     eco, pkg = pkgkey
                     rkey = parse_version(eco, running)
-                    out = [(okey, text) for okey, text in (self.releases_sorted.get(pkgkey) or [])
-                           if okey > rkey and (eco, pkg, okey) not in self.yanks]
+                    lst = self.releases_sorted.get(pkgkey) or []
+                    start = bisect.bisect_right(lst, rkey, key=lambda ot: ot[0])
+                    out = [(okey, text) for okey, text in lst[start:]
+                           if (eco, pkg, okey) not in self.yanks]
             cand_cache[(did, pkgkey)] = out
+            cand_keys_cache[(did, pkgkey)] = [okey for okey, _text in out]
             return out
+
+        def cand_keys(did, pkgkey):
+            keys = cand_keys_cache.get((did, pkgkey))
+            if keys is None:
+                candidates(did, pkgkey)
+                keys = cand_keys_cache[(did, pkgkey)]
+            return keys
 
         closers_cache = {}
 
@@ -1846,10 +2029,61 @@ class Store:
             exp = self.exposures[(did, aid)]
             pkgkey = (exp["ecosystem"], exp["package"])
             parsed = self.advisories[aid]["ranges_parsed"]
-            out = [(okey, text) for okey, text in candidates(did, pkgkey)
-                   if not inside_parsed(okey, parsed)]
+            cands = candidates(did, pkgkey)
+            if not cands:
+                out = []
+            else:
+                # Complement of the advisory's ranges within the sorted
+                # candidate keys, by bisection (same list, same order as
+                # filtering with inside_parsed per candidate).
+                tuples = cand_keys(did, pkgkey)
+                n = len(cands)
+                excluded = []
+                for lo_v, hi_v in parsed:
+                    i_lo = bisect.bisect_left(tuples, lo_v) if lo_v is not None else 0
+                    i_hi = bisect.bisect_left(tuples, hi_v) if hi_v is not None else n
+                    if i_lo < i_hi:
+                        excluded.append((i_lo, i_hi))
+                excluded.sort()
+                out = []
+                pos = 0
+                for i_lo, i_hi in excluded:
+                    if i_lo > pos:
+                        out.extend(cands[pos:i_lo])
+                    if i_hi > pos:
+                        pos = i_hi
+                out.extend(cands[pos:])
             closers_cache[(did, aid)] = out
             return out
+
+        def closers_nonempty(did, aid):
+            """Whether closers(did, aid) is non-empty, from the excluded
+            interval coverage alone (the ranking pass needs only this;
+            find_set still builds the full list through closers())."""
+            cached = closers_cache.get((did, aid))
+            if cached is not None:
+                return bool(cached)
+            exp = self.exposures[(did, aid)]
+            pkgkey = (exp["ecosystem"], exp["package"])
+            tuples = cand_keys(did, pkgkey)
+            n = len(tuples)
+            if n == 0:
+                return False
+            parsed = self.advisories[aid]["ranges_parsed"]
+            excluded = []
+            for lo_v, hi_v in parsed:
+                i_lo = bisect.bisect_left(tuples, lo_v) if lo_v is not None else 0
+                i_hi = bisect.bisect_left(tuples, hi_v) if hi_v is not None else n
+                if i_lo < i_hi:
+                    excluded.append((i_lo, i_hi))
+            excluded.sort()
+            pos = 0
+            for i_lo, i_hi in excluded:
+                if i_lo > pos:
+                    return True
+                if i_hi > pos:
+                    pos = i_hi
+            return pos < n
 
         group_options = []   # (best_net, did, eco, pkg, [(net, okey, text), ...])
         group_net = {}
@@ -1861,13 +2095,13 @@ class Store:
             released = candidates(did, pkgkey)
             if not released:
                 continue
-            tuples = [okey for okey, _ in released]
+            tuples = cand_keys(did, pkgkey)
             n = len(released)
             window_set = set(dep["windows"])
             gap = 7
             for cand_gap in range(1, 29):
                 d = day + cand_gap
-                if d % 7 in window_set and not self.frozen_on(did, d):
+                if d % 7 in window_set and not frozen_cached(did, d):
                     gap = cand_gap
                     break
             crit = dep["criticality"]
@@ -1895,7 +2129,7 @@ class Store:
             for aid in self.adv_by_pkg.get(pkgkey, ()):
                 if aid in open_aids:
                     continue
-                if self.accepted_until_at(did, aid, day) is not None:
+                if accepted_on(did, aid) is not None:
                     continue
                 adv = self.advisories[aid]
                 if adv.get("withdrawn_day") is not None:
@@ -1927,11 +2161,11 @@ class Store:
 
         ranked = []
         for (did, aid), exp in self.exposures.items():
-            if self.accepted_until_at(did, aid, day) is not None:
+            if accepted_on(did, aid) is not None:
                 continue
-            if not windowed(did) or not closers(did, aid):
+            if not windowed(did) or not closers_nonempty(did, aid):
                 continue
-            ranked.append((-self.weight_on(did, aid, exp, day), did, aid))
+            ranked.append((-self.weight_on(did, aid, exp, day, assume_unaccepted=True), did, aid))
         ranked.sort()
 
         def broken_for(did, dep_upgrades):
@@ -2178,36 +2412,44 @@ class Store:
                 holder, tgt, lo, hi = problem
                 options = []
 
-                def cand_score(pk, text):
+                def ranked_cands(pk, cands, limit):
                     # Requirements this candidate (and its requirers) would
                     # break against the versions running alongside chosen:
                     # fewest first, so a version whose requirements already
                     # hold is tried before ascending-version order reaches it.
+                    # The alongside versions and the ranges other packages
+                    # impose on pk are the same for every candidate here,
+                    # so they are collected once per call instead of once
+                    # per candidate; the scores are unchanged.
                     eff = dict(dep["packages"])
                     for u in fixed_upgrades + chosen_upgrades:
                         eff[(u["ecosystem"], u["package"])] = u["version"]
-                    eff[pk] = text
-                    score = 0
-                    for t2, lo2, hi2 in self.needs_for(pk, text):
-                        there = eff.get(t2)
-                        if there is None:
-                            score += 1
-                            continue
-                        tk = parse_version(t2[0], there)
-                        if not ((lo2 is None or tk >= lo2) and (hi2 is None or tk < hi2)):
-                            score += 1
+                    req_ranges = []
                     for hpk, hver in eff.items():
                         if hpk == pk:
                             continue
                         for t2, lo2, hi2 in self.needs_for(hpk, hver):
                             if t2 == pk:
-                                tk = parse_version(pk[0], text)
+                                req_ranges.append((lo2, hi2))
+
+                    def cand_score(text):
+                        score = 0
+                        for t2, lo2, hi2 in self.needs_for(pk, text):
+                            there = text if t2 == pk else eff.get(t2)
+                            if there is None:
+                                score += 1
+                                continue
+                            tk = parse_version(t2[0], there)
+                            if not ((lo2 is None or tk >= lo2) and (hi2 is None or tk < hi2)):
+                                score += 1
+                        if req_ranges:
+                            tk = parse_version(pk[0], text)
+                            for lo2, hi2 in req_ranges:
                                 if not ((lo2 is None or tk >= lo2) and (hi2 is None or tk < hi2)):
                                     score += 1
-                    return score
+                        return score
 
-                def ranked_cands(pk, cands, limit):
-                    scored = sorted(cands, key=lambda ot: (cand_score(pk, ot[1]), ot[0]))
+                    scored = sorted(cands, key=lambda ot: (cand_score(ot[1]), ot[0]))
                     return scored[:limit]
 
                 if tgt in dep["packages"] and tgt not in fixed:
@@ -2632,6 +2874,7 @@ def x_advisory(ctx, data):
     st.revisions.setdefault(aid, []).append(rev)
     st.conn.execute("INSERT INTO advisory_revisions(ace_seq,advisory_id,day,kind,ranges,severity) VALUES(?,?,?,?,?,?)",
                     (st._cur_seq, aid, day, "pub", json.dumps(ranges), data["severity"]))
+    st._bump_aid_version(aid, replay=True)
     st._set_highest(day)
     return 201, {"advisory": st.advisory_obj(aid)}
 
@@ -2690,7 +2933,7 @@ def make_x_exploited(aid):
         st.conn.execute("INSERT INTO exploit_events(ace_seq,advisory_id,day,since) VALUES(?,?,?,?)",
                         (st._cur_seq, aid, day, since))
         st.exploit_events[aid] = (day, st._cur_seq, since)
-        st._adv_state_cache.clear()
+        st._bump_aid_version(aid)
         st.conn.execute("UPDATE advisories SET exploited_day=? WHERE advisory_id=?", (since, aid))
         adv["exploited_day"] = since
         st._set_highest(day)
@@ -2943,8 +3186,17 @@ def get_exposures(ctx):
     seq_limit = INF if known is None else st.known_limit(known)
     day_read = st.highest_day if as_of is None else as_of
     source = st.exposures_replay(day_read, seq_limit)
-    rows = []
-    for (did, aid), exp in source.items():
+    # Walk the replay's cached sorted keys from the cursor and stop at
+    # the (limit+1)-th matching row: same page and has_more as filtering
+    # and sorting every exposure, without re-sorting per request.
+    sorted_keys = st.replay_sorted_keys(day_read, seq_limit)
+    idx = bisect.bisect_right(sorted_keys, after) if after is not None else 0
+    page = []
+    has_more = False
+    while idx < len(sorted_keys):
+        did, aid = sorted_keys[idx]
+        idx += 1
+        exp = source[(did, aid)]
         if dep_filter is not None and did != dep_filter:
             continue
         if eco_filter is not None and exp["ecosystem"] != eco_filter:
@@ -2953,11 +3205,11 @@ def get_exposures(ctx):
             dep = st.deployments.get(did)
             if dep is None or dep["team_id"] != ctx.caller_team:
                 continue
-        if after is not None and (did, aid) <= after:
-            continue
-        rows.append((did, aid, exp))
-    rows.sort(key=lambda r: (r[0], r[1]))
-    page = rows[:limit]
+        if len(page) < limit:
+            page.append((did, aid, exp))
+        else:
+            has_more = True
+            break
     via_cache = {}
     out_rows = []
     for did, aid, exp in page:
@@ -2970,7 +3222,7 @@ def get_exposures(ctx):
                                         day=day_read, seq_limit=seq_limit))
     return 200, {
         "exposures": out_rows,
-        "has_more": len(rows) > limit,
+        "has_more": has_more,
     }
 
 
@@ -3010,8 +3262,9 @@ def get_summary(ctx):
             exploited_open += 1
         if did not in crit_cache:
             crit_cache[did] = st.settings_at(did, day, seq_limit)[0]
-        risk += st.weight_on(did, aid, exp, day, criticality=crit_cache[did],
-                             seq_limit=seq_limit, state=state)
+        if not accepted:
+            risk += st.weight_on(did, aid, exp, day, criticality=crit_cache[did],
+                                 seq_limit=seq_limit, state=state, assume_unaccepted=True)
     return 200, {"day": day, "open_exposures": len(source),
                  "overdue": overdue, "exploited_open": exploited_open, "risk": risk}
 

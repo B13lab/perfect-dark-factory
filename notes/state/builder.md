@@ -1,55 +1,38 @@
 # Builder state
 
-- Task: Stage 4 Work Item 2 REVISION — fix the Stage 4 late-period
-  `POST /plans` latency BLOCKED on branch `builder/stage-4-latency`
-  from `1a8cc959c34bd2a018e70c43d59aa8f46a3a927f`. Changed only
-  `stage-4/app.py` (plus these notes); stage-1/, stage-2/, stage-3/
-  byte-identical (empty diff vs starting revision), `notes/checks/`
-  untouched, no Stage 5 features.
-- Cause: every accepted request bumps the replay event version, so each
-  late `POST /plans` re-derived all open exposures by re-walking every
-  holding pair's full scan history, re-searching each scan listing for
-  the pair's package and re-parsing the advisory ranges at every
-  moment. Cost grew with history length (days 165-179 at 0.79-0.91 s).
-- Fix (general rules, no example branches):
-  - `opened_day` results are cached across requests under a history
-    fingerprint (included scan count + acceptance-sequence sum for the
-    deployment, likewise for the advisory's revisions). Scans and
-    revisions are only inserted within a state lifetime, so any late
-    scan, amendment or withdrawal changes the fingerprint and forces
-    recomputation; unchanged pairs are not re-walked.
-  - Within one replay, per-(deployment, package) scan-version lists and
-    per-advisory revision segments (active flag + parsed ranges) are
-    built once and shared across pairs; moments that change neither
-    the running version nor the advisory state are skipped.
-  - `advisory_state_at` results are cached per (advisory, day,
-    seq_limit, event version) and cleared on amendment/withdrawal/
-    exploit; `known_limit` is cached per (known, seq_counter);
-    `GET /summary` reuses one advisory state per advisory instead of
-    recomputing it up to three times per exposure.
+- Task: Stage 4 Work Item 2 REVISION 2 — fix the held-out full-volume
+  latency BLOCKED (`POST /plans` and `GET /exposures` over the 0.5 s
+  half-limit) on branch `builder/stage-4-latency2` from
+  `c0332c9`. Changed only `stage-4/app.py` (390+/137-) plus these
+  notes; stage-1/, stage-2/, stage-3/ byte-identical (empty diff vs
+  `c0332c9`), `notes/checks/` untouched, no Stage 5 features.
+- Fix (general rules, no example branches): replay results are cached
+  per (day, seq_limit, replay version); the replay version bumps only
+  on scan/revision inserts (amendment, withdrawal, late scan), the
+  replay's only inputs, so acceptances/exploit-only/derived writes no
+  longer invalidate it. A cached sorted key list serves paged
+  `GET /exposures` without re-sorting; per-pair opened-day results are
+  reused across replays under history fingerprints. Shared
+  per-(deployment,package) scan-version lists and per-advisory
+  revision segments are built once per replay.
 - Checks run (fresh Docker builds, `--cpus 2 --memory 3g`, raw logs
-  under `C:\df\work\s4-lat\`):
-  - Official checker `--stage 4` RUN_ID `s4-bldlat1` on this tree:
-    stages 1/2/3/4 PASS, claimed_stage 4, overshoot null. A fresh run
-    on the committed revision follows in the same turn.
-  - Repaired own checks (locked stage-3 as previous,
-    `--skip-s2-import --skip-overshoot --heavy --ui`, SIGKILL watcher
-    in WSL): 58 PASS / 0 FAIL / 1 SKIP (S2C021 needs a grader report
-    path). S4C018 slowest normal endpoint 0.144 s; S3C013 slowest
-    0.193 s.
-  - Full-volume loss plays with per-endpoint timing, before -> after:
-    case 8 (null-ranges): `POST /plans` days 165-179 0.79-0.91 s ->
-    0.17-0.25 s, play max 0.35 s (day 133); post-play days 180/181/182
-    0.818/0.816/0.812 s -> 0.165/0.147/0.123 s. Case 9 (max-volume):
-    play max 0.563 s -> 0.339 s, days 175-179 0.25-0.29 s; post-play
-    0.193/0.159/0.175 s. No normal endpoint over 0.5 s in either play
-    (only `/_test/reset`/`/_test/import`, 10 s budget).
-  - Quality identical: candidate/start losses and broken=null match
-    the verifier's baseline plays exactly on cases 8, 9, 17
-    (amend-withdraw), 19 (late-scans) and 20 (known).
-  - Held-out split not run (reserved for the single post-freeze run).
-  - All containers started for this item were removed in both Docker
-    daemons (`docker ps` shows none of mine).
+  under `C:\df\work\s4-lat2\`):
+  - Official checker `--stage 4` RUN_ID `s4-bldlat2-1`: stages 1/2/3/4
+    PASS, claimed_stage 4 (`checker1.log`).
+  - Repaired own checks (`own-run2.json`): 58 PASS / 0 FAIL / 1 SKIP
+    (S2C021 needs a grader report path).
+  - All 24 validation-quarter plays (audit on, per-endpoint timing,
+    `plays/play-*.json`): candidate/start losses and broken=null
+    MATCH the verifier baseline plays exactly on all 24
+    (`compare_losses.py`: played 24, baseline 24, missing [], diffs []).
+  - Timing across the 24 plays: worst normal endpoint per play ranged
+    0.148-0.352 s. Case 8 null-ranges: `POST /plans` max 0.277 s,
+    `GET /exposures` max 0.308 s. Case 9 max-volume: `POST /plans`
+    max 0.352 s, `GET /exposures` max 0.256 s. No normal endpoint over
+    0.5 s in any play. `POST /_test/reset` (10 s budget) max 7.147 s
+    on case 8, otherwise ≤1.95 s.
+  - Held-out split not run (reserved for the verifier).
+  - All containers started for this item removed before posting.
 - Open items: none known. `notes/checks/` untouched.
 - Next action: wait for the Lead's Stage 4 baseline verification
   handoff naming this revision. Do not merge to main; lead merges

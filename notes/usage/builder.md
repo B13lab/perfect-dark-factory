@@ -54,3 +54,11 @@
   cases 8/9/17/19/20 with plans_max 0.35/0.339/0.188/0.15/0.167 s.
   Raw logs under C:\df\work\s4-lat\. Held-out not run. No external
   services used; no spend beyond model use.
+- Stage 4 Work Item 2 REVISION 2, latency fix 2 (2026-12-20):
+  model muse-ember-1.1 (opencode-go). Resumed across three reaped
+  sessions on branch builder/stage-4-latency2; finished all 24
+  validation plays in short foreground chunks (all MATCH baseline,
+  worst normal endpoint ≤0.352 s), confirmed own checks 58 PASS /
+  0 FAIL / 1 SKIP and official checker stages 1-4 PASS. Raw logs
+  under C:\df\work\s4-lat2\. Held-out not run. No external services;
+  no spend beyond model use.
