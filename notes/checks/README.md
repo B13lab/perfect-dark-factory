@@ -80,6 +80,7 @@ $PY notes/checks/stage3_checks.py --base-url http://127.0.0.1:8080 \
     --out /mnt/c/df/work/own/s3-own-01.json
 $PY notes/checks/stage3_checks.py --base-url http://<service-container>:8080 \
     --repo /mnt/c/df/dark-factory --report /mnt/c/df/work/checks/s3-RUN/report.json \
+    --previous-base-url http://<locked-stage-2-container>:8080 \
     --control-dir /out/control --heavy --ui --ui-out /mnt/c/df/work/s3-ui \
     --out /mnt/c/df/work/own/s3-own-final.json
 $PY notes/checks/stage3_loss.py self-test
@@ -91,8 +92,11 @@ $PY notes/checks/stage3_loss.py run-set --base-url http://<service-container>:80
 
 `stage3_checks.py --list` enumerates 43 checks (28 continued S2C* and 15 S3C*). `--control-dir`
 enables the SIGKILL persistence check S3C012, `--heavy` the full-volume timing check S3C013,
-`--ui` the dashboard check S3C014; without them those checks SKIP. S3C015 checks the Stage 4
-overshoot boundary. `stage3_loss.py self-test` PASS at full volume on the prep commit; see
+`--ui` the dashboard check S3C014; without them those checks SKIP. `--previous-base-url` points
+at a locked stage-2 service so S3C011 imports a genuine `exposure-stage2-export-v2` document;
+without it S3C011 SKIPs, because a stage-3 export has no `as_of` day floor (the floor is a
+requirement only for imports of stage-2 documents). S3C015 checks the Stage 4 overshoot
+boundary. `stage3_loss.py self-test` PASS at full volume on the prep commit; see
 `notes/stage-3-contract.md` for the grader contract and the recorded tractability bounds.
 
 ## Verdict rules remembered by this seat

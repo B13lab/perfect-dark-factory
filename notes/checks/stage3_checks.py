@@ -221,6 +221,7 @@ class Ctx:
     ui_out: str | None = None
     repo: str | None = None
     report: str | None = None
+    previous_base_url: str | None = None
     slowest: float = 0.0
 
     def call(self, method, path, *, token=None, body=None, key=None, params=None,
@@ -1375,35 +1376,38 @@ def s3c010(ctx):
 
 @check("S3C011", ["S3-027", "S3-028", "S3-029", "S3-030"])
 def s3c011(ctx):
-    """A stage-2-style import keeps ecosystems, requires nothing, restores responses and the day floor."""
-    ctx.reset()
-    _rel3(ctx, "wren", "libz", "1.0.0").require(201)
-    _rel3(ctx, "heron", "libz", "2.0").require(201)
-    scan(ctx, "d1", ref("wren", "libz", "1.0.0"), ref("heron", "libz", "2.0"), day=0).require(200)
-    # Advisories must be published before the day-2 plan; publishing them afterwards
-    # would be a stale-time refusal (§3), not a fixture for the import test.
-    advise(ctx, "A1", "wren", "libz", [{"introduced": None, "fixed": "1.1.0"}], day=0).require(201)
-    advise(ctx, "A2", "heron", "libz", [{"introduced": None, "fixed": "3.0"}], day=0).require(201)
+    """A stage-2 export keeps ecosystems, requires nothing, restores responses and the day floor."""
+    if not ctx.previous_base_url:
+        return {"status": "SKIP", "reason": "no --previous-base-url (locked stage-2 service)"}
+    src = Ctx(Client(ctx.previous_base_url), ctx.previous_base_url)
+    src.reset()
+    release(src, "wren", "libz", "1.0.0").require(201)
+    release(src, "heron", "libz", "2.0").require(201)
+    advise(src, "A1", "wren", "libz", [{"introduced": None, "fixed": "1.1.0"}], day=0).require(201)
+    advise(src, "A2", "heron", "libz", [{"introduced": None, "fixed": "3.0"}], day=0).require(201)
+    scan(src, "d1", ref("wren", "libz", "1.0.0"), ref("heron", "libz", "2.0"), day=0).require(200)
     key = newkey()
-    body = {"day": 2, "slots": 1}
-    first = ctx.post(OPS, "/plans", body, key=key).require(201)
-    exported = ctx.get(OPS, "/_test/export", timeout=10).require(200).body
+    body = {"day": 3, "slots": 1}
+    first = src.post(OPS, "/plans", body, key=key).require(201)
+    exported = src.get(OPS, "/_test/export", timeout=10).require(200).body
+    assert "stage2" in str(exported.get("format", "")), exported.get("format")
+    floor = exported["payload"]["highest_day"]
     ctx.reset()
     ctx.call("POST", "/_test/import", body=exported, timeout=10).require(204)
     listed = exposures(ctx)
     assert {r["ecosystem"] for r in listed["exposures"]} == {"wren", "heron"}, listed
     assert all(r["via"] == [r["package"]] for r in listed["exposures"]), listed
     for eco, pkg, ver in (("wren", "libz", "1.0.0"), ("heron", "libz", "2.0")):
-        # Use the day floor: a day-0 release would be 409 stale_time before the state check
-        # (§4 order), which would not prove the release itself was restored.
-        ctx.post(FEED, "/releases", {"ecosystem": eco, "package": pkg, "version": ver, "day": 2}
-                 ).require(409, "already_released")
+        # Ask at the day floor: an earlier day would be 409 stale_time before the state
+        # check (§4), which would not prove the release itself was restored.
+        ctx.post(FEED, "/releases", {"ecosystem": eco, "package": pkg, "version": ver,
+                                     "day": floor}).require(409, "already_released")
     repeated = ctx.post(OPS, "/plans", body, key=key).require(201)
     assert repeated.body == first.body, "completed response not restored after import"
-    ctx.get(OPS, "/summary", params={"as_of": 1}).require(422, "validation_failed")
-    ctx.get(OPS, "/summary", params={"as_of": 2}).require(200)
+    ctx.get(OPS, "/summary", params={"as_of": floor - 1}).require(422, "validation_failed")
+    ctx.get(OPS, "/summary", params={"as_of": floor}).require(200)
     return {"ecosystems_kept": True, "requires_nothing": True, "responses_restored": True,
-            "as_of_floor": True}
+            "as_of_floor": floor}
 
 
 @check("S3C012", ["S3-031", "S3-032"])
@@ -1495,6 +1499,8 @@ def main(argv=None):
     ap.add_argument("--control-dir", default=None)
     ap.add_argument("--repo", default=None)
     ap.add_argument("--report", default=None, help="grader report.json for the overshoot check")
+    ap.add_argument("--previous-base-url", default=None,
+                    help="locked stage-2 service for the S3C011 import check")
     ap.add_argument("--heavy", action="store_true")
     ap.add_argument("--ui", action="store_true")
     ap.add_argument("--ui-out", default=None, help="folder for dashboard screenshots, under C:\\df\\work")
@@ -1508,7 +1514,7 @@ def main(argv=None):
         return 0
     selected = [(n, r, f) for n, r, f in CHECKS if not args.only or n in args.only]
     ctx = Ctx(Client(args.base_url), args.base_url, args.control_dir, args.heavy,
-              args.ui, args.ui_out, args.repo, args.report)
+              args.ui, args.ui_out, args.repo, args.report, args.previous_base_url)
     results = []
     for name, reqs, fn in selected:
         started = time.monotonic()

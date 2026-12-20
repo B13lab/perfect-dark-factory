@@ -228,5 +228,15 @@
 - Self-tests after repair (foreground): `py_compile` clean, `--list` = 43 checks,
   `stage3_loss.py self-test` PASS — 17/17 full-size kinds, 3,660 requirement edges, 9,905
   non-empty `via` rows, starting-policy loss 1,254,842,177.
+- First own-check run (`s3-own-v1.json`, clean image from the clone, `--heavy --ui`, SIGKILL
+  control-dir watcher) found three more defects in my own checks, all with spec-correct service
+  behaviour: S3C009 applied the 5x overdue factor to a severity-50 advisory whose fix_by (30)
+  is later than the as_of day (8); S3C011 sent repeat releases at day 0 so `stale_time` (§4
+  order) masked `already_released`, and it round-tripped a stage-3 export although the `as_of`
+  day floor applies only to stage-2 documents; S3C014 treated `_ui_open()`'s 5-tuple as a page.
+  Repaired: correct §11 weights, repeat releases at the day floor, `--previous-base-url` for a
+  genuine `exposure-stage2-export-v2` import, and proper UI tuple unpack/cleanup plus a phone
+  screenshot. A black-box probe (`s3_import_probe.py`) confirmed the service enforces the
+  stage-2 floor: `highest_day=3` gives 422 for as_of 0..2 and 200 at 3.
 - Verification runs, grader report, measurement numbers and final SHA to be appended below.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

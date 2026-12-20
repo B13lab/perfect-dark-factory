@@ -39,8 +39,17 @@ only; no `stage-1/`, `stage-2/` or `stage-3/` product source edited. Locked fold
 - Paired Stage 3 quarter loss on the validation split at full stated volume, all named kinds
   and mid-period events; held-out split stays UNRUN until the post-freeze final run.
 
+## Additional repairs after check run 1
+- S3C009 correct §11 weights (the severity-50 advisory is not overdue at day 8); S3C011 uses
+  `--previous-base-url` and a real stage-2 export for the `as_of` floor, and asks repeat
+  releases at the day floor; S3C014 unpacks the UI tuple and takes desktop + phone screenshots.
+- Official checker already accepted at `5fa01ad...`: completed, schema 2, stages 1/2/3 pass
+  (8/8, 12/12, 6/6), stage-4 probe fail, `claimed_stage=3`, `overshoot=null`.
+  `C:\df\work\checks\s3-verifier-wi3-r1\report.json`.
+
 ## Open items
-- Verification not yet run. Do not carry a PASS from an older revision or another seat.
+- Own checks (two full runs at the final SHA) and paired loss measurement pending. Do not carry
+  a PASS from an older revision or another seat.
 
 ## Next action
 Commit the repaired tools and state/usage notes, then run the official checker once and the own
