@@ -80,3 +80,21 @@
 - Verdict: FINAL PASS. Branch `verifier/stage-1-final`; the last commit (exact SHA in the room
   post) is the one Lead fast-forwards to and tags `stage-1-locked`.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 2, Work Item 1 — prep registry, checks, scorer and contract
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: read `C:\df\spec\stage-2.md` in full, the Stage 1 registry/checks/contract, and the
+  provided harness (`harness/{cli,plugin,report,docker_driver,challenges}.py`,
+  `challenges/exposure/test/{conftest,fixtures,world_2,held}.py`,
+  `stage_2/test_sample.py`, `stage_3/test_sample.py`). Wrote the Stage 2 registry
+  (`notes/requirements-stage2.md`, S2-001..S2-053), 28 black-box checks
+  (`notes/checks/stage2_checks.py`, S2C001-S2C021 + S2C030-S2C036 including Playwright dashboard,
+  screenshots, contrast and keyboard), the Stage 2 loss scorer (`notes/checks/stage2_loss.py`),
+  the grader contract (`notes/stage-2-contract.md`) and run instructions.
+- Artifact self-checks: both Python files `py_compile` clean; `stage2_checks.py --list` enumerates
+  all 27 checks; `stage2_loss.py self-test` PASS (full size 300/20/100/3,000/600/180, 68 yanks,
+  47 freezes, starting-policy loss 110,123,740); `gen --size sample` wrote
+  `C:\df\work\loss\s2-prep-gen.json`. No service existed, so no HTTP/UI/grader run was made.
+- Branch `verifier/stage-2-prep` from `81b9d30c418f4a5522759f15dc2432abe593fb00`; notes only.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+"""Stage 2 quarter-loss scorer and paired comparison tool (§11, §14 and Stage 2's changes).
+
+Built from the stated measure, independently of the implementation and of the supplied grader's
+held quarters. It extends the Stage 1 scorer with the Stage 2 rules: four ecosystem version
+grammars and orders, same-version comparison, packages identified by ecosystem *and* name,
+slot counting (one slot shared by upgrades of one non-plain package to the same version),
+yanked releases never planned, and freezes blocking a deployment on every frozen day.
+
+Commands (same shape as `stage1_loss.py`):
+    python notes/checks/stage2_loss.py self-test
+    python notes/checks/stage2_loss.py gen --seed 7 --kind mixed --size full --out q.json
+    python notes/checks/stage2_loss.py play --base-url http://127.0.0.1:8080 --quarter q.json --out p.json
+    python notes/checks/stage2_loss.py compare --plays p1.json p2.json --out c.json
+    python notes/checks/stage2_loss.py run-set --base-url http://127.0.0.1:8080 \
+        --split validation --size full --n 6 --out r.json
+
+Splits: `tune`, `validation` (separate from tuning inputs) and `heldout` (run once after the code
+is frozen, reported as an aggregate only). Seeds derive from the split name and case index, so
+every compared revision sees exactly the same inputs.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import pathlib
+import statistics
+import sys
+
+import stage1_loss as s1
+
+ECOSYSTEMS = ("plain", "wren", "heron", "crane")
+KINDS = (*s1.KINDS, "yanks-freezes", "ecosystem-orders")
+LIMITS = s1.LIMITS
+RESET_TIMEOUT = s1.RESET_TIMEOUT
+REQUEST_TIMEOUT = s1.REQUEST_TIMEOUT
+
+# The four orders are re-stated here from the Stage 2 Versions section. They are deliberately
+# independent of the grader's world_2.py; the same examples are checked in `self_test`.
+_NUM = r"(?:0|[1-9][0-9]{0,8})"
+_WREN = __import__("re").compile(
+    rf"({_NUM})\.({_NUM})\.({_NUM})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z")
+_HERON = __import__("re").compile(
+    rf"(?:({_NUM})!)?({_NUM}(?:\.{_NUM}){{0,4}})(?:(a|b|rc)({_NUM})|\.(post|dev)({_NUM}))?\Z")
+_CRANE = __import__("re").compile(rf"(?:({_NUM}):)?([0-9][0-9A-Za-z.+~]*)(?:-([0-9A-Za-z.+~]+))?\Z")
+_RANK = {"dev": 0, "a": 1, "b": 2, "rc": 3, None: 4, "post": 5}
+_re = __import__("re")
+
+
+def _part(text: str) -> tuple:
+    def w(char: str) -> int:
+        return {"~": -1, ".": 300, "+": 301}.get(char, ord(char))
+    runs = []
+    for letters, digits in _re.findall(r"([^0-9]*)([0-9]*)", text):
+        if letters or digits:
+            runs.append(((*map(w, letters), 0), int(digits or 0)))
+    return (*runs, ((0,), 0))
+
+
+def order(ecosystem: str, text: str) -> tuple:
+    if ecosystem not in ECOSYSTEMS or not isinstance(text, str) or not text.isascii() \
+            or len(text) > 64:
+        raise ValueError(f"not a {ecosystem} version: {text!r}")
+    if ecosystem == "plain":
+        return s1.version(text)
+    if ecosystem == "wren":
+        found = _WREN.fullmatch(text)
+        if not found:
+            raise ValueError(f"not a wren version: {text!r}")
+        core = tuple(int(n) for n in found.group(1, 2, 3))
+        pre = found.group(4)
+        if pre is None:
+            return core, 1, ()
+        ids = []
+        for identifier in pre.split("."):
+            if identifier.isdigit():
+                if not _re.fullmatch(_NUM, identifier):
+                    raise ValueError(f"not a wren version: {text!r}")
+                ids.append((1, int(identifier)))
+            else:
+                ids.append((0, identifier))
+        return core, 0, tuple(ids)
+    if ecosystem == "heron":
+        found = _HERON.fullmatch(text)
+        if not found:
+            raise ValueError(f"not a heron version: {text!r}")
+        epoch, release, pre, pre_n, other, other_n = found.groups()
+        numbers = [int(p) for p in release.split(".")]
+        while numbers and numbers[-1] == 0:
+            numbers.pop()
+        kind, n = (pre, pre_n) if pre else (other, other_n)
+        return int(epoch or 0), tuple(numbers), _RANK[kind], int(n or 0)
+    found = _CRANE.fullmatch(text)
+    if not found or _re.search(r"[0-9]{10}", text):
+        raise ValueError(f"not a crane version: {text!r}")
+    epoch, upstream, revision = found.groups()
+    return int(epoch or 0), _part(upstream), _part(revision or "0")
+
+
+def same(ecosystem: str, a: str, b: str) -> bool:
+    return order(ecosystem, a) == order(ecosystem, b)
+
+
+def inside(ecosystem: str, v: str, ranges: list) -> bool:
+    at = order(ecosystem, v)
+    for r in ranges:
+        lo, hi = r.get("introduced"), r.get("fixed")
+        if (lo is None or at >= order(ecosystem, lo)) and \
+                (hi is None or at < order(ecosystem, hi)):
+            return True
+    return False
+
+
+def keyof(row: dict) -> str:
+    return f"{row.get('ecosystem', 'plain')}/{row['package']}"
+
+
+def eco_of(key: str) -> str:
+    return key.split("/", 1)[0]
+
+
+# --- generator -------------------------------------------------------------------------
+
+def spell(seed: int, ecosystem: str, version: str, kind: str) -> str:
+    """A deterministic, spec-valid spelling of a plain version in an ecosystem. Decorations
+    (+build, epoch 0, revision 0) are *the same version*, so order and containment are kept."""
+    if ecosystem == "plain":
+        return version
+    h = int.from_bytes(hashlib.sha256(f"s2:{seed}:{ecosystem}:{version}".encode()).digest()[:1],
+                       "big")
+    emphatic = 4 if kind in ("ecosystem-orders", "yanks-freezes") else 2
+    if ecosystem == "wren":
+        return version + f"+b{h % 9 + 1}" if h % 10 < emphatic else version
+    if ecosystem == "heron":
+        return f"0!{version}" if h % 10 < emphatic else version
+    return f"0:{version}-1" if h % 10 < emphatic else f"{version}-1"
+
+
+def fullname(base: str) -> tuple[str, str, str]:
+    """The same package name appears in four ecosystems: p000..p003 -> lib000 in each."""
+    i = int(base[1:])
+    ecosystem, package = ECOSYSTEMS[i % 4], f"lib{i // 4:03}"
+    return ecosystem, package, f"{ecosystem}/{package}"
+
+
+def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
+    if kind not in KINDS:
+        raise ValueError(f"unknown kind {kind!r}")
+    base_kind = kind if kind in s1.KINDS else "mixed"
+    q = s1.make_quarter(seed, size=size, kind=base_kind)
+    rng = s1.stream(seed, "stage2-events")
+
+    # Rewrite every package into an ecosystem, spreading the same names over four ecosystems.
+    for events in q["days"]:
+        for row in events["releases"]:
+            eco, pkg, _ = fullname(row["package"])
+            row["ecosystem"], row["package"] = eco, pkg
+            row["version"] = spell(seed, eco, row["version"], kind)
+        for row in events["advisories"]:
+            eco, pkg, _ = fullname(row["package"])
+            row["ecosystem"], row["package"] = eco, pkg
+            for bound in row["ranges"]:
+                for side in ("introduced", "fixed"):
+                    if bound.get(side) is not None:
+                        bound[side] = spell(seed, eco, bound[side], kind)
+        events["slots"] = events["slots"] // 2
+        events["yanks"], events["freezes"] = [], []
+    initial = {}
+    for dep, packages in q["initial"].items():
+        initial[dep] = {fullname(p)[2]: spell(seed, fullname(p)[0], v, kind)
+                        for p, v in packages.items()}
+    q["initial"] = initial
+    for events in q["days"]:
+        for row in events["deploys"]:
+            row["packages"] = {fullname(p)[2]: (spell(seed, fullname(p)[0], v, kind)
+                                                 if v is not None else None)
+                               for p, v in row["packages"].items()}
+
+    # History of what was released, by (ecosystem/package) key, in release order.
+    history: dict[str, list[str]] = {}
+    for events in q["days"]:
+        for row in events["releases"]:
+            history.setdefault(keyof(row), []).append(row["version"])
+    yanked: set[tuple[str, str]] = set()
+
+    # Yanks and freezes land on mid-period days too; a yank always targets an older release so
+    # a newer, non-yanked closer remains.
+    for events in q["days"]:
+        day = events["day"]
+        if day and kind in ("mixed", "yanks-freezes", "ecosystem-orders", "token-rotation") \
+                and rng.random() < 0.3:
+            choices = [key for key, versions in history.items() if len(versions) >= 2]
+            if choices:
+                key = rng.choice(choices)
+                versions = history[key]
+                pick = next((v for v in reversed(versions[:-1])
+                             if (key, v) not in yanked), None)
+                if pick is not None:
+                    yanked.add((key, pick))
+                    eco, package = key.split("/", 1)
+                    events["yanks"].append({"ecosystem": eco, "package": package,
+                                            "version": pick, "day": day})
+        if kind in ("mixed", "yanks-freezes", "ecosystem-orders", "windows-change") \
+                and rng.random() < 0.25:
+            dep = rng.choice(q["reset"]["deployments"])
+            start = day + rng.randint(0, 4)
+            events["freezes"].append({
+                "deployment_id": dep["deployment_id"], "from": start,
+                "until": start + rng.randint(0, 6),
+                "by": dep["team_id"] if rng.random() < 0.5 else "ops", "day": day})
+    q["kind"] = kind
+    return q
+
+
+# --- oracle ----------------------------------------------------------------------------
+
+class Oracle(s1.Oracle):
+    def __init__(self, quarter: dict):
+        self.quarter = quarter
+        reset = quarter["reset"]
+        self.deployments = {d["deployment_id"]: dict(d) for d in reset["deployments"]}
+        self.settings = {d: [(0, row["criticality"], list(row["windows"]))]
+                         for d, row in self.deployments.items()}
+        self.truth = {d: dict(p) for d, p in quarter["initial"].items()}
+        self.reported: dict[str, dict | None] = dict.fromkeys(self.deployments)
+        self.scanned: dict[str, int | None] = dict.fromkeys(self.deployments)
+        self.releases: dict[str, list[str]] = {}
+        self.advisories: dict[str, dict] = {}
+        self.by_package: dict[str, list[str]] = {}
+        self.open: dict[str, dict[str, dict]] = {d: {} for d in self.deployments}
+        self.began: dict[tuple[str, str], int] = {}
+        self.yanked: dict[str, list[str]] = {}
+        self.frozen: dict[str, list[tuple[int, int]]] = {}
+        self.accepted = 0
+        self.loss = 0
+        self.day = 0
+
+    def windowed(self, dep: str, day: int) -> bool:
+        return super().windowed(dep, day) and not any(
+            start <= day <= until for start, until in self.frozen.get(dep, ()))
+
+    def holding(self, packages: dict | None) -> dict:
+        found = {}
+        for key, v in (packages or {}).items():
+            eco = eco_of(key)
+            for aid in self.by_package.get(key, ()):
+                if inside(eco, v, self.advisories[aid]["ranges"]):
+                    found[aid] = (key, v)
+        return found
+
+    def told(self, dep: str) -> None:
+        holding = self.holding(self.reported[dep])
+        held = self.open[dep]
+        for aid in [a for a in held if a not in holding]:
+            del held[aid]
+        for aid, (key, v) in holding.items():
+            eco, package = key.split("/", 1)
+            if aid in held:
+                held[aid].update(ecosystem=eco, package=package, version=v)
+            else:
+                held[aid] = {"ecosystem": eco, "package": package, "version": v,
+                             "opened_day": self.day}
+
+    def shown(self) -> list[dict]:
+        rows = []
+        for d, a, e in sorted(self.pairs()):
+            adv = self.advisories[a]
+            due = s1.fix_by(e["opened_day"], adv["severity"])
+            rows.append({"deployment_id": d, "advisory_id": a,
+                         "ecosystem": e["ecosystem"], "package": e["package"],
+                         "version": e["version"], "opened_day": e["opened_day"],
+                         "fix_by": due, "exploited": adv["exploited_day"] is not None,
+                         "overdue": self.accepted > due})
+        return rows
+
+    def risk(self, day: int, pairs) -> int:
+        return sum(s1.weight(self.criticality(d, day), self.advisories[a]["severity"],
+                             self.advisories[a]["exploited_day"], day, due)
+                   for d, a, due in pairs)
+
+    def add_release(self, row: dict) -> None:
+        self.releases.setdefault(keyof(row), []).append(row["version"])
+
+    def add_advisory(self, row: dict) -> None:
+        aid = row["advisory_id"]
+        self.advisories[aid] = {**row, "exploited_day": None}
+        key = keyof(row)
+        self.by_package.setdefault(key, []).append(aid)
+        for dep, packages in self.reported.items():
+            if packages and key in packages:
+                self.told(dep)
+
+    def deploys(self, rows: list) -> None:
+        for row in rows:
+            running = self.truth[row["deployment_id"]]
+            for key, v in row["packages"].items():
+                if v is None:
+                    running.pop(key, None)
+                else:
+                    running[key] = v
+
+    def yank(self, row: dict) -> None:
+        self.yanked.setdefault(keyof(row), []).append(row["version"])
+
+    def freeze(self, row: dict) -> None:
+        self.frozen.setdefault(row["deployment_id"], []).append((row["from"], row["until"]))
+
+    def closers(self, aid: str, exposure: dict) -> list[str]:
+        adv = self.advisories[aid]
+        key = f"{exposure['ecosystem']}/{exposure['package']}"
+        eco = eco_of(key)
+        out = []
+        for v in self.releases.get(key, ()):
+            try:
+                if order(eco, v) <= order(eco, exposure["version"]):
+                    continue
+                if inside(eco, v, adv["ranges"]):
+                    continue
+                if any(same(eco, v, y) for y in self.yanked.get(key, ())):
+                    continue
+                out.append(v)
+            except ValueError:
+                continue
+        return out
+
+    def cost(self, upgrades: list) -> int:
+        grouped = {(u["ecosystem"], u["package"], order(eco_of(keyof(u)), u["version"]))
+                   for u in upgrades if u.get("ecosystem") != "plain"}
+        return len(grouped) + sum(u.get("ecosystem", "plain") == "plain" for u in upgrades)
+
+    def starting_policy(self, slots: int) -> list[dict]:
+        ranked = []
+        for d, a, e in self.pairs():
+            if not self.windowed(d, self.day):
+                continue
+            eco = e["ecosystem"]
+            targets = sorted(self.closers(a, e), key=lambda v: order(eco, v))
+            if not targets:
+                continue
+            due = s1.fix_by(e["opened_day"], self.advisories[a]["severity"])
+            w = s1.weight(self.criticality(d, self.day), self.advisories[a]["severity"],
+                          self.advisories[a]["exploited_day"], self.day, due)
+            ranked.append((-w, d, a, e, targets))
+        ranked.sort(key=lambda row: (row[0], row[1], row[2]))
+        plan, done, cost = [], set(), 0
+        for _, d, a, e, targets in ranked:
+            key = f"{e['ecosystem']}/{e['package']}"
+            if (d, key) in done:
+                continue
+            eco = e["ecosystem"]
+            grouped = {(u["ecosystem"], u["package"], order(u["ecosystem"], u["version"]))
+                       for u in plan if u["ecosystem"] != "plain"}
+            chosen = None
+            for target in targets:               # oldest version that fits the slot budget
+                inc = 0 if (eco != "plain" and (eco, e["package"],
+                                                order(eco, target)) in grouped) else 1
+                if cost + inc <= slots:
+                    chosen, inc_done = target, inc
+                    break
+            if chosen is None:
+                continue
+            plan.append({"deployment_id": d, "ecosystem": eco, "package": e["package"],
+                         "version": chosen})
+            done.add((d, key))
+            cost += inc_done
+        return plan
+
+    def validate(self, upgrades, slots: int, day: int) -> str | None:
+        if not isinstance(upgrades, list):
+            return "upgrades is not a list"
+        if self.cost(upgrades) > slots:
+            return f"upgrades take {self.cost(upgrades)} slots, above {slots}"
+        done = set()
+        for u in upgrades:
+            keys = {"deployment_id", "ecosystem", "package", "version"}
+            if not isinstance(u, dict) or not keys <= set(u) or \
+                    not all(isinstance(u[k], str) for k in keys):
+                return f"not an upgrade: {u!r}"
+            d, eco, pkg, v = (u["deployment_id"], u["ecosystem"], u["package"], u["version"])
+            key = f"{eco}/{pkg}"
+            if eco not in ECOSYSTEMS:
+                return f"unknown ecosystem {eco}"
+            if d not in self.deployments:
+                return f"no deployment {d}"
+            if not self.windowed(d, day):
+                return f"{d} outside windows or frozen on day {day}"
+            running = (self.reported[d] or {}).get(key)
+            if running is None:
+                return f"{d} does not run {eco}/{pkg}"
+            try:
+                if not any(same(eco, v, r) for r in self.releases.get(key, ())):
+                    return f"{key} {v} is not a released version"
+                if order(eco, v) <= order(eco, running):
+                    return f"{key} {v} is not newer than {running}"
+                if any(same(eco, v, y) for y in self.yanked.get(key, ())):
+                    return f"{key} {v} is yanked"
+            except ValueError as exc:
+                return f"bad version in upgrade: {exc}"
+            if (d, key) in done:
+                return f"{d} {key} upgraded twice"
+            done.add((d, key))
+        if self.cost(upgrades) < slots:
+            used = self.cost(upgrades)
+            for d, a, e in self.pairs():
+                key = f"{e['ecosystem']}/{e['package']}"
+                if (d, key) in done or not self.windowed(d, day):
+                    continue
+                if self.closers(a, e) and used + 1 <= slots:
+                    return f"slots left unused while {d}/{a} could close"
+        return None
+
+    def carry(self, upgrades: list) -> None:
+        for u in upgrades:
+            self.truth[u["deployment_id"]][f"{u['ecosystem']}/{u['package']}"] = u["version"]
+
+    def finish_day(self, day: int) -> None:
+        held = [(d, a) for d in self.truth for a in self.holding(self.truth[d])]
+        held_set = set(held)
+        for pair in [p for p in self.began if p not in held_set]:
+            del self.began[pair]
+        for pair in held:
+            self.began.setdefault(pair, day)
+        self.loss += self.risk(day, [(d, a, s1.fix_by(self.began[(d, a)],
+                                                      self.advisories[a]["severity"]))
+                                     for d, a in held])
+        self.accepted = max(self.accepted, day)
+
+    def summary(self) -> dict:
+        rows = self.shown()
+        return {"day": self.accepted, "open_exposures": len(rows),
+                "overdue": sum(r["overdue"] for r in rows),
+                "exploited_open": sum(r["exploited"] for r in rows),
+                "risk": self.risk(self.accepted,
+                                  [(r["deployment_id"], r["advisory_id"], r["fix_by"])
+                                   for r in rows])}
+
+
+# --- service client ---------------------------------------------------------------------
+
+Svc = s1.Svc
+Broken = s1.Broken
+_expect = s1._expect
+
+
+def _records(packages: dict) -> list[dict]:
+    return [{"ecosystem": key.split("/", 1)[0], "package": key.split("/", 1)[1], "version": v}
+            for key, v in sorted(packages.items()) if v is not None]
+
+
+def play(quarter: dict, base_url: str, *, audit: bool = True) -> dict:
+    svc = Svc(base_url)
+    reset = quarter["reset"]
+    status, _, body = svc.call("POST", "/_test/reset", body=reset, timeout=RESET_TIMEOUT)
+    _expect(status, 204, "reset", body)
+    svc.tokens = {"feed": reset["feed_token"], "scanner": reset["scanner_token"],
+                  "ops": reset["ops_token"]}
+    for t in reset["teams"]:
+        svc.tokens[f"team:{t['team_id']}"] = t["token"]
+    live, baseline = Oracle(quarter), Oracle(quarter)
+    entry = {"id": quarter["id"], "kind": quarter["kind"], "size": quarter["size"],
+             "calls": 0, "slowest_seconds": 0.0, "broken": None,
+             "candidate_loss": None, "start_loss": None}
+    try:
+        for events in quarter["days"]:
+            d = events["day"]
+            live.day = baseline.day = d
+            for row in events["releases"]:
+                status, _, body = svc.post("feed", "/releases", row)
+                _expect(status, 201, f"day {d} release", body)
+                live.add_release(row); baseline.add_release(row)
+            for row in events["advisories"]:
+                status, _, body = svc.post("feed", "/advisories", row)
+                _expect(status, 201, f"day {d} advisory", body)
+                live.add_advisory(row); baseline.add_advisory(row)
+            for aid in events["exploited"]:
+                status, _, body = svc.post("feed", f"/advisories/{aid}/exploited", {"day": d})
+                _expect(status, 200, f"day {d} exploit {aid}", body)
+                live.exploit(aid, d); baseline.exploit(aid, d)
+            for row in events.get("yanks", ()):
+                status, _, body = svc.post("feed", "/yanks", row)
+                _expect(status, 200, f"day {d} yank", body)
+                live.yank(row); baseline.yank(row)
+            for row in events.get("freezes", ()):
+                who = "ops" if row["by"] == "ops" else f"team:{row['by']}"
+                body2 = {k: v for k, v in row.items() if k != "by"}
+                status, _, body = svc.post(who, "/freezes", body2)
+                _expect(status, 201, f"day {d} freeze", body)
+                live.freeze(row); baseline.freeze(row)
+            for change in events["changes"]:
+                dep = change["deployment_id"]
+                body2 = {"day": d, **{k: v for k, v in change.items() if k != "deployment_id"}}
+                status, _, body = svc.post("ops", f"/deployments/{dep}/changes", body2)
+                _expect(status, 200, f"day {d} change {dep}", body)
+                live.change(dep, body2, d); baseline.change(dep, body2, d)
+            for tok in events["tokens"]:
+                status, _, body = svc.post("ops", "/tokens", {**tok, "day": d})
+                _expect(status, 200, f"day {d} token", body)
+                who = "feed" if tok.get("role") == "feed" else \
+                    "scanner" if tok.get("role") == "scanner" else f"team:{tok['team_id']}"
+                svc.tokens[who] = tok["token"]
+            live.deploys(events["deploys"]); baseline.deploys(events["deploys"])
+            changed = live.report_changes(d); baseline.report_changes(d)
+            for dep in changed:
+                status, _, body = svc.post("scanner", f"/deployments/{dep}/scans",
+                                           {"day": d, "packages": _records(live.truth[dep])})
+                _expect(status, 200, f"day {d} scan {dep}", body)
+            status, body, _ = svc.post("ops", "/plans", {"day": d, "slots": events["slots"]})
+            _expect(status, 201, f"day {d} plan", body)
+            plan = body.get("plan") if isinstance(body, dict) else None
+            upgrades = plan.get("upgrades") if isinstance(plan, dict) else None
+            problem = live.validate(upgrades, events["slots"], d)
+            if problem:
+                raise Broken(f"day {d}: {problem}")
+            live.carry(upgrades)
+            baseline.carry(baseline.starting_policy(events["slots"]))
+            live.finish_day(d); baseline.finish_day(d)
+            if audit and d % 7 == 0:
+                _audit(svc, live)
+    except Broken as exc:
+        entry["broken"] = str(exc)[:300]
+    except Exception as exc:
+        entry["broken"] = f"{type(exc).__name__}: {exc}"[:300]
+    entry.update(calls=svc.calls, slowest_seconds=round(svc.slowest, 3),
+                 candidate_loss=None if entry["broken"] else live.loss,
+                 start_loss=baseline.loss,
+                 score=None if entry["broken"] else s1.quarter_score(live.loss, baseline.loss))
+    return entry
+
+
+FIELDS = ("deployment_id", "advisory_id", "ecosystem", "package", "version",
+          "opened_day", "fix_by", "exploited", "overdue")
+
+
+def _audit(svc, oracle: Oracle) -> None:
+    status, body, _ = svc.get("ops", "/summary")
+    _expect(status, 200, "summary", body)
+    want = oracle.summary()
+    for k, v in want.items():
+        if body.get(k) != v:
+            raise Broken(f"summary {k}: service {body.get(k)!r}, oracle {v!r}")
+    rows, after = [], None
+    while True:
+        params = {"limit": 500}
+        if after:
+            params["after"] = after
+        status, body, _ = svc.get("ops", "/exposures", params)
+        _expect(status, 200, "exposures", body)
+        if not isinstance(body, dict) or not isinstance(body.get("exposures"), list):
+            raise Broken("exposures is not a page")
+        page = body["exposures"]
+        rows += [{k: row.get(k) for k in FIELDS} for row in page]
+        if not body.get("has_more"):
+            break
+        if not page:
+            raise Broken("has_more with no rows")
+        after = f"{page[-1]['deployment_id']}/{page[-1]['advisory_id']}"
+    if rows != oracle.shown():
+        raise Broken(f"exposures differ: service {rows[:2]}, oracle {oracle.shown()[:2]}")
+    for ecosystem in ECOSYSTEMS:
+        status, body, _ = svc.get("ops", "/exposures", params={"ecosystem": ecosystem,
+                                                               "limit": 500})
+        _expect(status, 200, f"exposures filter {ecosystem}", body)
+        got = [{k: row.get(k) for k in FIELDS} for row in body["exposures"]]
+        expect = [r for r in oracle.shown() if r["ecosystem"] == ecosystem][:50]
+        if got != expect:
+            raise Broken(f"exposures filter {ecosystem}: {got[:1]} != {expect[:1]}")
+
+
+compare = s1.compare
+
+
+# --- commands --------------------------------------------------------------------------
+
+def self_test() -> int:
+    assert order("plain", "1.10.0") > order("plain", "1.9.0")
+    assert order("wren", "2.0.0-rc.1") < order("wren", "2.0.0")
+    assert order("wren", "1.4.0-1") > order("wren", "1.4.0-rc.2")
+    assert order("wren", "1.4.0-rc.1") < order("wren", "1.4.0-rc.2")
+    assert same("wren", "1.4.0+b7", "1.4.0")
+    assert order("heron", "9.0") < order("heron", "1!0.1")
+    assert order("heron", "3.1.dev0") < order("heron", "3.1a1") < order("heron", "3.1rc1") \
+        < order("heron", "3.1") < order("heron", "3.1.post1")
+    assert same("heron", "2.0", "2.0.0") and same("heron", "0!2.0", "2.0")
+    assert order("crane", "1.0~rc1-1") < order("crane", "1.0-1") < order("crane", "1.0a-1") \
+        < order("crane", "1.0.1-1") < order("crane", "1.0+dfsg.1-1")
+    assert same("crane", "0:1.2", "1.2") and same("crane", "1.2", "1.2-0")
+    assert order("crane", "2:0.9-1") > order("crane", "9.9-9")
+    for eco, bad in (("plain", "01.0.0"), ("wren", "1.4.0-rc.01"),
+                     ("heron", "2.0.0.0.0.0"), ("crane", "1234567890.1")):
+        try:
+            order(eco, bad)
+            raise AssertionError(f"accepted bad {eco} version {bad}")
+        except ValueError:
+            pass
+    try:
+        order("heron", "1." + "9" * 63)
+        raise AssertionError("accepted version longer than 64 characters")
+    except ValueError:
+        pass
+    # Slot counting: three non-plain upgrades to one version cost one slot; plain cost three.
+    o = Oracle({"reset": {"deployments": []}, "initial": {}, "days": []})
+    grouped = [{"ecosystem": "heron", "package": "libz", "version": "2.0"} for _ in range(3)]
+    assert o.cost(grouped) == 1
+    assert o.cost([{"ecosystem": "plain", "package": "libz", "version": "2.0.0"}
+                   for _ in range(3)]) == 3
+    assert o.cost(grouped + [{"ecosystem": "crane", "package": "libz", "version": "2.0-1"}]) == 2
+    for kind in ("mixed", "yanks-freezes"):
+        full = make_quarter(s1.split_seed("tune", 3), size="full", kind=kind)
+        counts = {"deployments": len(full["reset"]["deployments"]),
+                  "teams": len(full["reset"]["teams"]),
+                  "packages": len({keyof(r) for d in full["days"] for r in d["releases"]}),
+                  "releases": sum(len(d["releases"]) for d in full["days"]),
+                  "advisories": sum(len(d["advisories"]) for d in full["days"]),
+                  "days": len(full["days"]),
+                  "yanks": sum(len(d["yanks"]) for d in full["days"]),
+                  "freezes": sum(len(d["freezes"]) for d in full["days"])}
+        assert counts["deployments"] == LIMITS["deployments"]
+        assert counts["teams"] == LIMITS["teams"]
+        assert counts["packages"] <= LIMITS["packages"]
+        assert counts["releases"] <= LIMITS["releases"]
+        assert counts["advisories"] <= LIMITS["advisories"]
+        assert counts["days"] == LIMITS["days"]
+        assert max(len(p) for p in full["initial"].values()) <= LIMITS["packages_per_deployment"]
+        assert counts["yanks"] > 0 and counts["freezes"] > 0
+        o = Oracle(full)
+        for events in full["days"]:
+            o.day = events["day"]
+            for r in events["releases"]:
+                o.add_release(r)
+            for a in events["advisories"]:
+                o.add_advisory(a)
+            for aid in events["exploited"]:
+                o.exploit(aid, events["day"])
+            for y in events["yanks"]:
+                o.yank(y)
+            for f in events["freezes"]:
+                o.freeze(f)
+            for c in events["changes"]:
+                o.change(c["deployment_id"], {"day": events["day"], **{
+                    k: v for k, v in c.items() if k != "deployment_id"}}, events["day"])
+            o.deploys(events["deploys"])
+            o.report_changes(events["day"])
+            plan = o.starting_policy(events["slots"])
+            assert o.validate(plan, events["slots"], events["day"]) is None
+            o.carry(plan)
+            o.finish_day(events["day"])
+        assert o.loss > 0 and math.isfinite(o.loss)
+        counts["starting_policy_loss"] = o.loss
+    print(json.dumps({"self_test": "PASS", "full_size_counts": counts}, indent=2))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    modes = ap.add_subparsers(dest="mode", required=True)
+    modes.add_parser("self-test")
+    g = modes.add_parser("gen")
+    g.add_argument("--seed", type=int, required=True)
+    g.add_argument("--kind", default="mixed", choices=KINDS)
+    g.add_argument("--size", default="full", choices=("sample", "medium", "full"))
+    g.add_argument("--out", required=True)
+    p = modes.add_parser("play")
+    p.add_argument("--base-url", required=True)
+    p.add_argument("--quarter", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--no-audit", action="store_true")
+    c = modes.add_parser("compare")
+    c.add_argument("--plays", nargs="+", required=True)
+    c.add_argument("--out", required=True)
+    r = modes.add_parser("run-set")
+    r.add_argument("--base-url", required=True)
+    r.add_argument("--split", choices=("tune", "validation", "heldout"), default="validation")
+    r.add_argument("--size", default="full", choices=("sample", "medium", "full"))
+    r.add_argument("--n", type=int, default=6)
+    r.add_argument("--kinds", nargs="*", default=list(KINDS))
+    r.add_argument("--out", required=True)
+    args = ap.parse_args(argv)
+    if args.mode == "self-test":
+        return self_test()
+    if args.mode == "gen":
+        q = make_quarter(args.seed, size=args.size, kind=args.kind)
+        path = pathlib.Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(q) + "\n", encoding="utf-8")
+        print(f"quarter {q['id']} ({args.size}, {args.kind}) -> {path}")
+        return 0
+    if args.mode == "play":
+        q = json.loads(pathlib.Path(args.quarter).read_text(encoding="utf-8"))
+        entry = play(q, args.base_url, audit=not args.no_audit)
+        path = pathlib.Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(entry, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(entry, indent=2))
+        return 0
+    if args.mode == "compare":
+        entries = [json.loads(pathlib.Path(f).read_text(encoding="utf-8")) for f in args.plays]
+        result = compare(entries)
+        path = pathlib.Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.mode == "run-set":
+        entries = []
+        for i in range(args.n):
+            kind = args.kinds[i % len(args.kinds)]
+            q = make_quarter(s1.split_seed(f"stage2-{args.split}", i), size=args.size, kind=kind)
+            q["id"] = f"{kind}-{args.split}-{i}"
+            entry = play(q, args.base_url)
+            entries.append(entry)
+            print(f"{q['id']}: " + ("BROKEN " + str(entry["broken"]) if entry["broken"]
+                   else f"loss {entry['candidate_loss']} vs start {entry['start_loss']}"))
+        result = compare(entries)
+        report = {"split": args.split, "size": args.size, "n": args.n,
+                  "comparison": result}
+        if args.split != "heldout":
+            report["cases"] = entries
+        path = pathlib.Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(result, indent=2))
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

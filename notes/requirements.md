@@ -1,5 +1,10 @@
 # Stage 1 requirement registry (Exposure)
 
+Stage 2 continues from this registry: the Stage 2 additions and the Stage 1 requirements the
+Stage 2 text changes are numbered in the clearly linked `notes/requirements-stage2.md`
+(S2-001 onward). Stage 1 requirements R001–R102 remain authoritative where Stage 2 does not
+change them.
+
 Prepared by Verifier before any `stage-1/` implementation code existed.
 
 Source of every quoted line: `C:\df\spec\stage-1.md` (the full Stage 1 specification supplied with

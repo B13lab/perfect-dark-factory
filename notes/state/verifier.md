@@ -1,60 +1,55 @@
 # Verifier state
 
 ## Current task
-Stage 1, Work Item 5 — **FINAL verdict complete: FINAL PASS**, posted in the room on the Lead's
-handoff (2026-12-19T22:34:37Z) that named `0bb85f74edd874742ac1e1d11f28ac6ba5b185ba` on `main`
-and carried the full Stage 1 specification. This note is on the last commit of
-`verifier/stage-1-final`; no commits follow it.
+Stage 2, Work Item 1 — **prep complete**: requirements registry, black-box checks, quarter-loss
+scorer and grader contract written, committed on `verifier/stage-2-prep`, and "prep done" posted
+in the room with the full commit SHA, tagging @azovbp/lead. No Stage 2 implementation was
+started; the builder begins only after Lead's handoff naming these checks and a starting revision.
 
 ## Revision
-Final full SHA: HEAD of `verifier/stage-1-final` carrying this note and the scorer fix — the exact
-SHA is named in the room verdict. Based on `0bb85f74edd874742ac1e1d11f28ac6ba5b185ba`; only
-`notes/` changes were made by me.
+Branch `verifier/stage-2-prep`, created from starting revision
+`81b9d30c418f4a5522759f15dc2432abe593fb00` (main). Only `notes/` files changed; no product
+code and nothing committed to main. `stage-1/` remains unchanged (`stage-1-locked` at
+`20ececc4e6c89833e8900429114b8108131e9431`).
 
-`git diff --stat 55590112a81861bac80f360b7b0b25a817ec9a97 <final-sha> -- stage-1 stage-2 stage-3
-stage-4` is empty, so the integrated service code is byte-identical to the baseline PASS code.
-No `stage-1/` product source was read or edited for a decision or changed by me.
+## Artifacts
+- `notes/requirements-stage2.md` — 53 numbered requirements S2-001..S2-053, each with a quoted
+  line, covering check and status; linked from the top of `notes/requirements.md`. Covers all
+  Stage 2 additions, the continued Stage 1 requirements that change, delivery/language/UI and
+  screenshot requirements, and the Stage 3 overshoot boundary.
+- `notes/checks/stage2_checks.py` — 28 black-box checks: S2C001-S2C021 (HTTP, delivery, grader
+  report, ecosystems, four version grammars/orders, slots, yanks, freezes, stage-1 import,
+  full-volume timing, SIGKILL restart) and S2C030-S2C036 (Playwright dashboard: token/error,
+  summary, ecosystem filter, first 50 rows/fields/state labels, refresh, screenshots at desktop
+  and phone width, contrast, keyboard, external-host loads). `--list` enumerates all 28.
+- `notes/checks/stage2_loss.py` — Stage 2 quarter-loss scorer and paired comparison tool.
+  Independent restatement of the four ecosystem orders; generator adds ecosystem spellings,
+  yanks and freezes at mid-period days; oracle enforces slot counting, yank/freeze exclusion and
+  audits summary/exposures/filter. `self-test` PASS (full size 300 deployments, 20 teams,
+  100 packages, 3,000 releases, 600 advisories, 180 days; 68 yanks and 47 freezes on the tested
+  seed; starting-policy loss 110,123,740).
+- `notes/stage-2-contract.md` — observed grader contract: build context `stage-2/`; suites 1 and
+  2; stage-1 service started as the upgrade source for `POST /_test/import`; Stage 3 overshoot
+  probe (`requires`, `via`, `as_of`); dashboard probed by headless Chromium via `data-testid`;
+  1 s / 10 s / 60 s / 3,600 s timeouts, 2 vCPU / 3 GiB, stated volumes, SIGKILL restart.
+- `notes/checks/README.md` — run commands for the Stage 2 tools.
 
-## Why no duplicate full rerun
-Per the avoid-duplicate-reruns rule and the Lead's instruction, the official checker and the
-21-check suite were not run again on unchanged code. The baseline PASS evidence is referenced:
-- Official checker `s1-verifier-wi3-r2`, run_id `14cba8b962404a3f9ccc14af6f5a8e69`,
-  `state=completed`, `revision=8dfb499547e1ddb1f61b2074bdd21da11e1d2acf`, schema 2;
-  stage 1 pass 8/8 (`test_sample.py`), stage 2 overshoot probe fail.
-- Own checks twice at `69c864090a031bd26f78989932200916882176bc`: 21/21 PASS both runs,
-  identical, including SIGKILL restart (C018) and full volume (C020). Slowest normal request
-  0.147 s; `/_test/export` 0.633 s and `/_test/import` 0.815 s under the 10 s limit.
-- Baseline PASS revision `394cb4255bf9de02c09a524988f8e4c5587a6f37`; requirements R001–R102 and
-  checks C001–C021 cover every applicable requirement with no gaps.
-
-## Strategist scorer note — verified and repaired
-The note on `Oracle.finish_day` was independently confirmed, not accepted on trust.
-Reproduction `C:\df\work\scorer_repro.py`: exposure opens day 0 (severity 75, `fix_by` 30),
-closes day 1, re-holds day 2. The old code kept `began[(d,a)]=0`, so day 31 applied the §11 5x
-overdue multiplier (weight 1125). §9 makes the re-hold a new exposure opened day 2 (`fix_by`
-32, weight 225). Fix: `finish_day` now deletes `began` entries for pairs that no longer hold,
-so a re-hold restarts the clock; a self-test guard was added. `stage1_loss.py self-test` PASS
-with all full-size counts intact. Only `notes/checks/stage1_loss.py` changed.
-
-## Held-out run (once, post-freeze, corrected scorer)
-- Service built fresh as the grader builds: `docker build -t df-heldout-s1 -f
-  C:\df\work\heldout-clean\stage-1\Dockerfile C:\df\work\heldout-clean\stage-1`, clean clone at
-  `0bb85f74edd874742ac1e1d11f28ac6ba5b185ba`; started with `--cpus 2 --memory 3g -e PORT=8080
-  --network df-heldout-net` (`--internal`, no outbound); health `200 {"status":"ok"}`.
-- Command: `docker run --rm --network df-heldout-net -v C:\df\dark-factory:/repo:ro -v
-  C:\df\work\loss:/out python:3.12-slim python /repo/notes/checks/stage1_loss.py run-set
-  --base-url http://df-heldout-svc:8080 --split heldout --size full --n 12
-  --out /out/heldout-full-n12.json`. Run once; 12 full-size cases, one per named kind.
-- Raw output: `C:\df\work\loss\heldout-full-n12.json` (aggregate only; no per-case rows).
-- Result: 12 valid, 0 broken; mean difference 4,505,703.25 (candidate lower loss than §14),
-  SE 1,126,443.397; 2xSE = 2,252,886.794, mean > 2xSE; mean without best case 3,567,339.909
-  (> 0); largest single loss 2,908,667,164 (null-ranges, absolute, not a regression);
-  slowest request 0.164 s (< 1 s limit). Regressions: none. All 12 kinds positive
-  (smallest scan-open +7,746; largest max-volume +14,827,700). Verdict BETTER.
+## Verification of the artifacts themselves
+- `python -m py_compile` clean on both Stage 2 Python files.
+- `stage2_checks.py --list` prints S2C001-S2C021 and S2C030-S2C036.
+- `stage2_loss.py self-test` PASS with all full-size counts intact and a finite positive
+  starting-policy loss; `gen --size sample` wrote a quarter under `C:\df\work\loss`.
+- No service exists yet, so HTTP/UI checks were not run and no grader report was accepted.
 
 ## Open items
-None for Stage 1. Held-out set has been run once and will not be rerun.
+None for this work item. Stage 1 remains FINAL PASS with no open items; its held-out set was run
+once and is not rerun.
 
 ## Next action
-None for this seat. Lead fast-forwards `main` to the final PASS SHA, creates `stage-1-locked`
-on the same commit, verifies both hashes, posts them, then opens Stage 2.
+Wait for Lead's Stage 2 implementation handoff naming a full starting revision and these prepared
+checks. On wake-up re-read this file and `git log`. For each named revision: check out the full
+SHA into a fresh clean copy with the network off, build as the grader builds, run the provided
+checker once and these checks twice, accept only a completed stage-2 report for the same SHA,
+run the scorer on validation and (once, post-freeze) held-out splits, inspect the dashboard at
+desktop and phone width, and post PASS/BLOCKED/NOT RUN with the full revision, commands and
+deciding output. A final PASS requires a Strategist record in the room.

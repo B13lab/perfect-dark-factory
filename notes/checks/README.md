@@ -40,6 +40,34 @@ $PY notes/checks/stage1_loss.py run-set --base-url http://<service-container>:80
 100 packages, 3,000 releases, 600 advisories and 180 days, and the starting-policy oracle
 validated all of its own plans.
 
+## Stage 2 files
+
+`stage2_checks.py` and `stage2_loss.py` mirror the Stage 1 tools for the Stage 2 text. Run them
+from the same WSL venv; raw output and screenshots stay under `/mnt/c/df/work`.
+
+```sh
+$PY notes/checks/stage2_checks.py --list
+$PY notes/checks/stage2_checks.py --base-url http://127.0.0.1:8080 \
+    --out /mnt/c/df/work/own/s2-own-01.json
+# Grader-style run: full-volume timing, SIGKILL restart watcher, browser checks:
+$PY notes/checks/stage2_checks.py --base-url http://<service-container>:8080 \
+    --repo /mnt/c/df/dark-factory --report /mnt/c/df/work/checks/s2-RUN_ID/report.json \
+    --control-dir /out/control --heavy --ui --ui-out /mnt/c/df/work/ui \
+    --out /mnt/c/df/work/own/s2-own-final.json
+$PY notes/checks/stage2_loss.py self-test
+$PY notes/checks/stage2_loss.py gen --seed 7 --kind yanks-freezes --size full \
+    --out /mnt/c/df/work/loss/s2-q7.json
+$PY notes/checks/stage2_loss.py run-set --base-url http://<service-container>:8080 \
+    --split validation --size full --n 6 --out /mnt/c/df/work/loss/s2-validation.json
+```
+
+`stage2_checks.py --list` enumerates 28 checks (S2C001-S2C021 and S2C030-S2C036).
+`--ui` enables S2C030–S2C036 (Playwright; screenshots under `--ui-out`). Without `--control-dir`,
+`--heavy`, `--ui` or a grader `--report`, their checks report SKIP, never a pass. The Stage 2
+starting-policy scorer reuses `stage1_loss.py` helpers but restates all four ecosystem orders;
+`self-test` was run on the prep commit (full volume 300/20/100/3,000/600/180, with 68 yanks and
+47 freezes on the tested seed, starting-policy loss 110,123,740).
+
 ## Verdict rules remembered by this seat
 
 - Run the provided checker once and these checks twice on a fresh clean copy of the full named
