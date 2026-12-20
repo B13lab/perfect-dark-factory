@@ -1343,7 +1343,9 @@ def s3c009(ctx):
     _rel3(ctx, "plain", "marker", "1.0.0", day=8).require(201)
     late = ctx.get(OPS, "/summary", params={"as_of": 8}).require(200).body
     assert late["day"] == 8 and late["overdue"] == 1, late
-    assert late["risk"] == 3 * 90 * 10 * 5 + 3 * 50 * 5, late
+    # A1 (severity 90) has fix_by 7 and is overdue at day 8; A2 (severity 50) has
+    # fix_by 30, so it is not overdue and carries no 5x factor at day 8 (§11).
+    assert late["risk"] == 3 * 90 * 10 * 5 + 3 * 50, late
     return {"day": True, "counts": True, "risk_weights": True}
 
 
@@ -1392,8 +1394,9 @@ def s3c011(ctx):
     assert {r["ecosystem"] for r in listed["exposures"]} == {"wren", "heron"}, listed
     assert all(r["via"] == [r["package"]] for r in listed["exposures"]), listed
     for eco, pkg, ver in (("wren", "libz", "1.0.0"), ("heron", "libz", "2.0")):
-        # a repeated release request is refused, which proves the release was restored
-        ctx.post(FEED, "/releases", {"ecosystem": eco, "package": pkg, "version": ver, "day": 0}
+        # Use the day floor: a day-0 release would be 409 stale_time before the state check
+        # (§4 order), which would not prove the release itself was restored.
+        ctx.post(FEED, "/releases", {"ecosystem": eco, "package": pkg, "version": ver, "day": 2}
                  ).require(409, "already_released")
     repeated = ctx.post(OPS, "/plans", body, key=key).require(201)
     assert repeated.body == first.body, "completed response not restored after import"
@@ -1453,10 +1456,16 @@ def s3c014(ctx):
     assert "http://" not in html.replace(ctx.base_url, "") and "https://" not in html, html[:200]
     out = {"dashboard_html": True}
     if ctx.ui:
-        page = _ui_open(ctx, 1280, 800)
-        _shot(ctx, page, "s3-desktop-dashboard")
-        out["screenshot"] = "taken"
-        page.close()
+        driver, browser, context, page, external = _ui_open(ctx, 1280, 800)
+        try:
+            page.goto("/dashboard")
+            paths = [_shot(ctx, page, "s3-desktop-dashboard")]
+            page.set_viewport_size({"width": 390, "height": 844})
+            paths.append(_shot(ctx, page, "s3-phone-dashboard"))
+            assert not external, f"dashboard loaded another host: {external[:3]}"
+            out["screenshots"] = paths
+        finally:
+            context.close(); browser.close(); driver.stop()
     return out
 
 
