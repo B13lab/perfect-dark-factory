@@ -119,6 +119,30 @@
   but a scan replaces everything (§8), so only one upgrade existed. Fixed by putting both plain
   packages in one scan; S2C035 was strengthened the same way so its ecosystem-filter assertion
   is meaningful. Neither is a service defect — the service follows §8.
-- Candidate-verification runs (official checker, own suite, measurement, screenshots) will be
-  appended below as they complete. Token counts, wall-clock time and spend are not metered by
-  this runtime; no figure invented.
+- Official checker run (`s2-verifier-wi3-r2`, WSL isolated, clean clone `verify-s2-final` at
+  `0d14facdc1cb6ae2a1b44a91deb67c1a9a573000`, run_id `a78228ed756644ceb568e1a11bed4e93`):
+  `state=completed`, schema 2, stage 1 8/8 PASS, stage 2 12/12 PASS, stage 3 overshoot probe
+  FAIL (0/6), `claimed_stage=2`, `overshoot=null`. Raw: `C:\df\work\checks\s2-verifier-wi3-r2`.
+- Own suite run 2 and run 3 at the same SHA, inside an `--internal` no-outbound Docker network
+  using the harness runner image, `--heavy --ui` with a host SIGKILL control-dir watcher:
+  28/28 PASS both, identical status sets. S2C019 full volume slowest 0.087 s / 0.077 s,
+  reset 0.010/0.015 s, import 0.105/0.090 s; S2C020 SIGKILL yank/freeze replay PASS;
+  S2C021 completed same-SHA grader report with stage-3 probe fail. Raw:
+  `C:\df\work\s2-out\own-r2.json`, `own-r3.json`.
+- Stage 1 regression on the stage-2 service: C001–C019 and C021 PASS, C020 SKIP (no --heavy);
+  `C:\df\work\s2-out\s1-on-s2-verifier.json`.
+- Dashboard inspection: six states at 1280×800 and 390×844 in `C:\df\work\s2-out\ui-r2`;
+  contrast ≥ 9.11 on sampled elements, Tab reaches token input and Tab/Enter activate Open,
+  no external loads; screenshots read and inspected, no overflow and all required elements
+  visible and readable in both states and widths. No concrete UI defects to report.
+- Validation full volume (`run-set --split validation --size full --n 14`, all 14 kinds):
+  14/14 valid, 0 broken, 0 regressions; mean difference 4,381,295, SE 1,053,339.701,
+  mean > 2×SE, mean without best 3,508,007.692, largest single quarter loss 1,457,196,294,
+  slowest request 0.187 s, verdict BETTER. Raw `C:\df\work\s2-out\loss-validation-full-n14.json`.
+- One post-freeze held-out run (`--split heldout --size full --n 6`, aggregate only): 6/6 valid,
+  0 broken, 0 regressions; mean difference 2,693,340.5, SE 806,878.425, mean without best
+  2,293,881.8, slowest request 0.099 s, verdict BETTER. Raw
+  `C:\df\work\s2-out\loss-heldout-full-n6.json`.
+- Verdict: baseline PASS, stage left open for the Strategist record. No `stage-1/` or
+  `stage-2/` product source edited by me; stage-folder diff from Builder's commit empty.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
