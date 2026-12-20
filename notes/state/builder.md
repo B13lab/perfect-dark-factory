@@ -1,64 +1,64 @@
 # Builder state
 
-- Task: Stage 2 Work Item 2 — implement the complete Stage 2 Exposure service
-  in `stage-2/`, copied from locked `stage-1/` and extended (lead handoff at
-  starting revision `2de61bd818a1adb6c61f2f6c94c8d34e27914935`).
-- Branch: `builder/stage-2`, based on that revision.
+- Task: Stage 3 Work Item 2 — implement the complete Stage 3 Exposure service
+  in `stage-3/`, copied from locked `stage-2/` and extended (lead handoff at
+  starting revision `d34af5285bf4bc678edad66ec6b6ad19c94b4413`).
+- Branch: `builder/stage-3`, based on that revision.
 - Last verified revision: this commit (see git log). Official checker on the
-  same working tree before commit: stage 1 PASS, stage 2 PASS, stage 3 probe
-  FAIL as required (no Stage 3 features; claimed stage 2 on shipped checks,
-  report at `C:\df\work\checks\s2-bld20261220a\report.json`).
-- Implemented: `stage-2/app.py` (stdlib-only HTTP service; four ecosystem
-  version grammars/orders with same-version equality; package = ecosystem +
-  name everywhere; slot sharing for non-plain upgrades to the same version;
-  yanked releases excluded from plans; freezes excluding deployments on
-  frozen days; `/yanks` and `/freezes` with §12 idempotency; Stage 1 export
-  documents accepted by `/_test/import` with completed responses preserved
-  exactly; self-contained `/dashboard` with the required `data-testid`
-  elements, error state, ecosystem filter, first-50 rows, keyboard flow),
-  `stage-2/Dockerfile`, `stage-2/RUN.md`.
-- Planner: per (deployment, package-in-ecosystem) chooses the allowed target
-  (released, newer, not yanked) maximising closed-exposure weight minus
-  newly-opened-exposure weight until that deployment's next non-frozen window
-  day (oldest version on ties); groups ranked by that net and taken against
-  the slot budget counting shared non-plain targets once, with a positive-net
-  sharing target still taken for free once the budget is spent.
-- Checks run: verifier Stage 2 checks (HTTP pass except the check defects
-  listed below; UI S2C030/S2C031/S2C032/S2C034/S2C035/S2C036 PASS, screenshots
-  inspected at desktop and phone widths), Stage 1 verifier checks against the
-  Stage 2 service (all PASS except C018/C020 skipped without control/heavy),
-  corrected full-volume probe (slowest 0.123 s), manual SIGKILL-restart
-  persistence PASS for yank/freeze idempotency, Stage 1→Stage 2 import with
-  exact pre-export replay PASS, and loss measurement on a locally patched
-  scorer copy (see below): medium BETTER, full validation n=8 BETTER
-  (mean difference 3,072,405, SE 883,550, no regressions, slowest 0.11 s).
-- Open items (defects in the verifier's own checks/scorer, not edited by
-  builder; each reproduced against a spec-correct response):
-  - `Resp.fields()` returns only the subset named in the expectation, so
-    S2C002, S2C008, S2C011, S2C012, S2C015 and S2C017 raise KeyError
-    (`packages`/`upgrades`) for any server. The same assertions pass when read
-    from the response body directly (S2C012's expected version is also wrong:
-    with `fixed: 1.2.0`, `1.1.0` is still inside the range, so `1.2.0` is the
-    oldest closer).
-  - S2C010 and S2C033 scan the same deployment twice expecting both scans to
-    coexist; a scan replaces everything the deployment runs (§8), so the
-    first scan's package is gone. With the packages in one scan the filter
-    assertions pass. S2C035 passes as written.
-  - S2C013 expects `409 unknown_release` for a yank of `3.0` with no
-    ecosystem (plain), but `3.0` is not a plain version, so body validation
-    gives `422 validation_failed` before the state check (§4 order). A yank
-    of a valid-grammar unreleased version gives `409 unknown_release`.
-    Builder built to the specification here.
-  - S2C017 expects upgrades for d1 on days 4 and 8, but the check's own
-    `fleet()` gives d1 windows `[0]`, so those days are outside its windows.
-  - S2C019 freezes raise the highest accepted day to 6 and then the check asks
-    for plans on days 2..29, which is `409 stale_time`. The same volume with
-    plan days starting at 7 passes with slowest request 0.123 s.
-  - `stage2_loss.py` generator yanks versions before their release day (in
-    the tune/mixed medium quarter, 20 of 21 yanks target releases dated
-    after the yank), and `_audit` compares a `limit=500` filter page against
-    the first 50 oracle rows. Builder measured loss on a copy under
-    `C:\df\work\lossfix` with only those two defects patched; the repository
-    copy is untouched.
+  same working tree before commit: stage 1 PASS, stage 2 PASS, stage 3 PASS,
+  stage 4 probe FAIL as required (claimed stage 3 on shipped checks, report
+  at `C:\df\work\checks\s3-bld2\report.json`).
+- Implemented: `stage-3/app.py` (stdlib-only HTTP service extending the locked
+  Stage 2 service unchanged in behaviour; release `requires` with shape,
+  bounds, uniqueness and size validation and `requires` always echoed;
+  `via` on every exposure from top-level packages following requirements
+  between running packages; rule 3's requirement sentence and rule 4's
+  coordinated minimal sets in the planner; `as_of` on `GET /exposures`,
+  `GET /summary` and `GET /deployments/{id}` reconstructed from persisted
+  scan/exposure-history logs; stage-1/stage-2 export documents accepted by
+  `/_test/import` with the `as_of` floor at the document's highest recorded
+  day; Stage 4 surfaces not implemented), `stage-3/Dockerfile`,
+  `stage-3/RUN.md`.
+- Planner: Stage 2 per-group net scoring (closed minus newly opened weight
+  until the next upgrade opportunity) for single upgrades with positive net,
+  each added only when rule 3 allows it to join the plan so far; when no
+  positive single can be added, the first exposure in weight order that a
+  coordinated set would close is taken with a smallest such set (bounded
+  search: singles exact for every ranked exposure, coordinated DFS bounded
+  per the contract's tractability bounds), and the walk repeats.
+- Checks run: verifier Stage 3 checks against a fresh Docker build (all PASS
+  except the defects listed below; UI S2C030-S2C036 PASS with screenshots
+  under `C:\df\work\ui-s3`), S2C019 heavy PASS, manual SIGKILL-restart
+  persistence PASS (yank replay, `via`, `as_of`), manual Stage 2→Stage 3
+  import PASS (ecosystems kept, releases require nothing, pre-export plan
+  response repeated exactly, `as_of` floor enforced), and loss measurement
+  on a locally patched scorer copy under `C:\df\work\lossfix3` (see below):
+  medium validation n=8 BETTER (mean difference 1,156,873, SE 342,560, no
+  regressions, slowest 0.34 s incl. reset), full-volume `requires` quarter
+  valid with slowest request 0.302 s and candidate loss well below the
+  starting policy.
+- Open items (defects in the verifier's own Stage 3 checks/scorer, not edited
+  by builder; each reproduced against a spec-correct response ):
+  - S3C003 calls `.require(422, "already_released")`; the status for
+    `already_released` is 409 (§6), which the service returns.
+  - S3C009 asks for `GET /summary?as_of=8` while the highest accepted day is
+    2; the specification limits `as_of` to 0..highest accepted day, so 422
+    is correct.
+  - S3C010 expects plain deployment `packages` without `"ecosystem"`; Stage 2
+    requires every record to carry its ecosystem, and the service does.
+  - S3C011 creates a plan on day 2 and then publishes advisories on day 0,
+    which is `409 stale_time`; with the advisories published first the same
+    scenario passes (verified manually against a locked Stage 2 export).
+  - S3C014 inspects `Resp.text`, which the check's own client truncates to
+    400 characters, so it cannot see any `data-testid` in the dashboard
+    head/CSS; the rendered dashboard passes S2C030-S2C036.
+  - `stage3_loss.py` (repo copy): `make_quarter`'s requirement closure picks
+    versions released after the scan day that reports them (day-0 scans are
+    refused `409 unknown_release` by any correct service, so S3C013 cannot
+    pass as written); `_audit` compares field-subset rows against full
+    oracle rows including `via`; and `Oracle.tops` adds the visited node's
+    name instead of the top-level package's name to `via`. Builder measured
+    loss on a copy under `C:\df\work\lossfix3` with only those three defects
+    patched; the repository copies are untouched.
 - Next action: wait for verifier verdict on this revision. Do not merge to
   main; lead merges after the verdict.
