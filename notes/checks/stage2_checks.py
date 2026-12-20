@@ -533,7 +533,9 @@ def s2c011(ctx):
         release(ctx, "plain", p, "1.1.0").require(201)
         advise(ctx, "A" + p[-1], "plain", p,
                [{"introduced": None, "fixed": "1.1.0"}]).require(201)
-        scan(ctx, "d1", ref("plain", p, "1.0.0")).require(200)
+    # A scan replaces everything (§8): both packages must be reported in one scan.
+    scan(ctx, "d1", ref("plain", "liba", "1.0.0"),
+         ref("plain", "libb", "1.0.0")).require(200)
     plan = ctx.post(OPS, "/plans", {"day": 0, "slots": 2}).require(201).fields({"plan": {}})["plan"]
     assert len(plan["upgrades"]) == 2, "each plain upgrade takes its own slot"
     return {"shared_slot_upgrades": 3, "shared_slot_cost": 1, "plain_upgrades": 2}
@@ -1015,7 +1017,9 @@ def s2c035(ctx):
         release(ctx, e, "libz", "1.0.0").require(201)
         release(ctx, e, "libz", "1.1.0").require(201)
         advise(ctx, aid, e, "libz", [{"introduced": None, "fixed": "1.1.0"}]).require(201)
-        scan(ctx, "d1", ref(e, "libz", "1.0.0")).require(200)
+    # One scan with both packages so both exposures exist and the filter test is meaningful.
+    scan(ctx, "d1", ref("wren", "libz", "1.0.0"),
+         ref("crane", "libz", "1.0.0")).require(200)
     driver, browser, context, page, external = _ui_open(ctx, 1280, 800)
     try:
         page.goto("/dashboard")

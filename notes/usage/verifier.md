@@ -113,6 +113,12 @@
   `stage2_loss.py self-test` PASS at full volume (starting-policy loss 123,820,724).
 - Base revision: Builder `c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8` (`builder/stage-2`); fix
   branch `verifier/stage-2-verify` created from that commit.
+- Own suite run 1 (internal no-outbound network, `--heavy --ui`, control-dir SIGKILL watcher,
+  runner image built from the harness Dockerfile) found one further latent defect in my own
+  checks that the `fields()` KeyError had masked: S2C011's plain-slot half scanned `d1` twice,
+  but a scan replaces everything (§8), so only one upgrade existed. Fixed by putting both plain
+  packages in one scan; S2C035 was strengthened the same way so its ecosystem-filter assertion
+  is meaningful. Neither is a service defect — the service follows §8.
 - Candidate-verification runs (official checker, own suite, measurement, screenshots) will be
   appended below as they complete. Token counts, wall-clock time and spend are not metered by
   this runtime; no figure invented.
