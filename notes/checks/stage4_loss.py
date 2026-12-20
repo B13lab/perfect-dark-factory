@@ -972,7 +972,7 @@ def play(quarter: dict, base_url: str, *, audit: bool = True) -> dict:
             for row in events.get("acceptances", ()):
                 who = row["who"]
                 body2 = {k: row[k] for k in ("deployment_id", "advisory_id", "until", "day")}
-                status, _, body = svc.post(who, "/acceptances", body2)
+                status, body, _ = svc.post(who, "/acceptances", body2)
                 if (status == 409 and isinstance(body, dict)
                         and body.get("error", {}).get("code") == "not_exposed"):
                     # Note 6: the generated candidate can target an exposure that an earlier

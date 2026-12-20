@@ -430,8 +430,17 @@
 - Tool review: `stage3_loss._add_bundles` already carries the `referenced`-set repair in the
   committed scorer, so the strategist's carried tune-seed tool note is stale; `stage4_loss.py
   self-test` PASS. No check/scorer repair needed before the freeze.
-- Plan: freeze a notes-only commit, run the official checker once from a clean clone at the
-  frozen SHA, then run the single post-freeze held-out split ONCE (24 full-size cases, one per
-  kind, per-case JSON for resume honesty), aggregate paired numbers and latency, commit the
-  final notes record, and post the verdict tagging `@azovbp/lead`.
+- Plan executed: froze notes at `98f140e18afa71cbeddaca204a4b1de0245e4d3b`; official checker
+  once (`s4-verifier-wi5-final`, completed schema 2, exact SHA, stages 1-4 pass, claimed 4,
+  overshoot null); single held-out split n=24 full size, one case per kind, single limited
+  container sequential run with per-case JSON.
+- Two six-container parallel attempts were discarded (containers externally killed, zero valid
+  cases). Scorer defect found and repaired: acceptance 409 response unpack in
+  `stage4_loss.py::play` (`status, _, body` -> `status, body, _`), self-test PASS, quarter bytes
+  unchanged. Case 2 replayed after that repair; case 8 inadvertently replayed during a latency
+  diagnostic with byte-identical loss; both disclosed in `notes/stage-4-final.md`.
+- Result: 24/24 valid, 0 regressions, mean difference 721,194,622.375, SE 74,259,624.734,
+  mean-without-best 689,197,960.13, verdict BETTER on quality — but BLOCKED on latency:
+  `POST /plans` 0.7386 s (>0.5 s half-limit) on full-size held-out case 8, 7 over-half calls.
+- Containers started for this item removed; verdict posted tagging `@azovbp/lead` and read back.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
