@@ -20,3 +20,13 @@
   wall time a few minutes. No containers, no background jobs, no
   generator/scorer runs (the verifier owns measurement); no cost outside
   normal model usage.
+- 2026-12-20, Stage 3 Work Item 4 (strategist record; no-candidate analysis
+  with local variant measurements): model `glm-5.3-flash` via provider
+  `opencode-go`, OpenCode runtime. One turn: repository/spec/scorer reading,
+  in-process A/B harness build, six planner/search variants built and measured
+  on full-size tune quarters (foreground python processes only, each
+  time-limited; no docker, no HTTP services), floor measurements, notes, room
+  post and read-back. Rough estimate ~220K input tokens, ~25K output tokens;
+  wall time within the one-hour-per-candidate timebox (analysis phase only —
+  no candidate advanced to a formal proposal). Raw outputs under
+  `C:\df\work\strat_s3\`. No cost outside normal model usage.
