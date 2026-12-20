@@ -98,3 +98,21 @@
   `C:\df\work\loss\s2-prep-gen.json`. No service existed, so no HTTP/UI/grader run was made.
 - Branch `verifier/stage-2-prep` from `81b9d30c418f4a5522759f15dc2432abe593fb00`; notes only.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 2, Work Item 3 — baseline verdict on Builder's revision
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: independently reproduced and repaired every defect Builder reported in my own Stage 2
+  tools (no `stage-1/` or `stage-2/` product source touched). Fixes: `Resp.fields()` returns the
+  full body; S2C012 expects 1.2.0 (1.1.0 is still inside the range); S2C010/S2C033 put both
+  packages in one scan (a scan replaces everything, §8); S2C013 yanks valid unreleased 3.0.0
+  (body validation precedes state, §4); S2C017 resets d1 to all-day windows; S2C019 starts plans
+  at day 7 after freezes raise the highest day to 6; loss generator restricts yanks to versions
+  released on or before the yank day; loss `_audit` paginates the ecosystem-filter query and
+  compares the whole list. `python -m py_compile` clean, `--list` enumerates all 28 checks,
+  `stage2_loss.py self-test` PASS at full volume (starting-policy loss 123,820,724).
+- Base revision: Builder `c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8` (`builder/stage-2`); fix
+  branch `verifier/stage-2-verify` created from that commit.
+- Candidate-verification runs (official checker, own suite, measurement, screenshots) will be
+  appended below as they complete. Token counts, wall-clock time and spend are not metered by
+  this runtime; no figure invented.

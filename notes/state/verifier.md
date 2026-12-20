@@ -1,55 +1,59 @@
 # Verifier state
 
 ## Current task
-Stage 2, Work Item 1 — **prep complete**: requirements registry, black-box checks, quarter-loss
-scorer and grader contract written, committed on `verifier/stage-2-prep`, and "prep done" posted
-in the room with the full commit SHA, tagging @azovbp/lead. No Stage 2 implementation was
-started; the builder begins only after Lead's handoff naming these checks and a starting revision.
+Stage 2, Work Item 3 — baseline verdict on the Builder's Stage 2 revision. Lead's handoff
+arrived at 2026-12-20T00:48:35Z naming Builder commit
+`c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8` (branch `builder/stage-2`, parent `2de61bd`).
+Work in progress: I investigated every check/scorer defect the Builder reported, confirmed each
+against the Stage 2 specification, repaired only my own `notes/checks/` tools, and am now
+building the fixed revision into a clean clone to run the official checker and my own suite.
 
-## Revision
-Branch `verifier/stage-2-prep`, created from starting revision
-`81b9d30c418f4a5522759f15dc2432abe593fb00` (main). Only `notes/` files changed; no product
-code and nothing committed to main. `stage-1/` remains unchanged (`stage-1-locked` at
-`20ececc4e6c89833e8900429114b8108131e9431`).
+## Revision and branch
+Base revision: `c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8` (Builder). Fix branch
+`verifier/stage-2-verify`, created from that commit; the exact head SHA is recorded in the
+room verdict and in `notes/usage/verifier.md`. Only `notes/checks/` and `notes/state|usage/`
+change; `stage-1/` and `stage-2/` product code are untouched by me. The verified clean clone
+lives under `C:\df\work` (`/mnt/c/df/work` in WSL), never inside the result repository.
 
-## Artifacts
-- `notes/requirements-stage2.md` — 53 numbered requirements S2-001..S2-053, each with a quoted
-  line, covering check and status; linked from the top of `notes/requirements.md`. Covers all
-  Stage 2 additions, the continued Stage 1 requirements that change, delivery/language/UI and
-  screenshot requirements, and the Stage 3 overshoot boundary.
-- `notes/checks/stage2_checks.py` — 28 black-box checks: S2C001-S2C021 (HTTP, delivery, grader
-  report, ecosystems, four version grammars/orders, slots, yanks, freezes, stage-1 import,
-  full-volume timing, SIGKILL restart) and S2C030-S2C036 (Playwright dashboard: token/error,
-  summary, ecosystem filter, first 50 rows/fields/state labels, refresh, screenshots at desktop
-  and phone width, contrast, keyboard, external-host loads). `--list` enumerates all 28.
-- `notes/checks/stage2_loss.py` — Stage 2 quarter-loss scorer and paired comparison tool.
-  Independent restatement of the four ecosystem orders; generator adds ecosystem spellings,
-  yanks and freezes at mid-period days; oracle enforces slot counting, yank/freeze exclusion and
-  audits summary/exposures/filter. `self-test` PASS (full size 300 deployments, 20 teams,
-  100 packages, 3,000 releases, 600 advisories, 180 days; 68 yanks and 47 freezes on the tested
-  seed; starting-policy loss 110,123,740).
-- `notes/stage-2-contract.md` — observed grader contract: build context `stage-2/`; suites 1 and
-  2; stage-1 service started as the upgrade source for `POST /_test/import`; Stage 3 overshoot
-  probe (`requires`, `via`, `as_of`); dashboard probed by headless Chromium via `data-testid`;
-  1 s / 10 s / 60 s / 3,600 s timeouts, 2 vCPU / 3 GiB, stated volumes, SIGKILL restart.
-- `notes/checks/README.md` — run commands for the Stage 2 tools.
+## Defects in my own tools — investigated and repaired
+Each claim was tested against `C:\df\spec\stage-2.md`; all were genuine and are fixed:
+- `Resp.fields()` returned only the pruned projection, so callers passing `{}` for a nested
+  object could not read `packages`/`upgrades` (S2C002, S2C008, S2C011, S2C012, S2C015,
+  S2C017). It now returns the full body after asserting the named fields.
+- S2C012 expected `1.1.0`, but with range `fixed=1.2.0` that version is still inside the range;
+  the oldest version that closes the exposure is `1.2.0`. Corrected.
+- S2C010 and S2C033 scanned `d1` twice; a scan replaces everything (§8), so only the second
+  package remained. Both now send one scan with both packages.
+- S2C013 yanked version `"3.0"`, which is not a plain version and is 422 at body validation
+  (§4) before the state check. Now uses valid, unreleased `"3.0.0"` → 409 unknown_release.
+- S2C017 expected upgrades on days 4 and 8 although `fleet()` gives `d1` windows `[0]`; `d1`
+  is now reset with all-day windows, matching the check's own comment.
+- S2C019 requested plans on days 2..29 after freezes raised the highest accepted day to 6;
+  those days are stale_time (§3). Plans now start at day 7.
+- `stage2_loss.py` yanked versions released after the yank day (history had no release day);
+  candidates are now restricted to versions released on or before the yank's day.
+- `stage2_loss.py` `_audit` compared a limit=500 filter page with only the first 50 oracle
+  rows; it now paginates the filtered query and compares the whole filtered list.
 
-## Verification of the artifacts themselves
-- `python -m py_compile` clean on both Stage 2 Python files.
-- `stage2_checks.py --list` prints S2C001-S2C021 and S2C030-S2C036.
-- `stage2_loss.py self-test` PASS with all full-size counts intact and a finite positive
-  starting-policy loss; `gen --size sample` wrote a quarter under `C:\df\work\loss`.
-- No service exists yet, so HTTP/UI checks were not run and no grader report was accepted.
+After repair: `python -m py_compile` clean, `stage2_checks.py --list` enumerates all 28 checks
+(S2C001–S2C021, S2C030–S2C036), `stage2_loss.py self-test` PASS at full stated volume
+(300 deployments, 20 teams, 100 packages, 3,000 releases, 600 advisories, 180 days; starting
+policy loss 123,820,724).
 
 ## Open items
-None for this work item. Stage 1 remains FINAL PASS with no open items; its held-out set was run
-once and is not rerun.
+- Run the official WSL checker once on the fixed full SHA in a clean clone; accept only a
+  completed stage-2 report for the same revision and confirm the stage-3 overshoot probe fails.
+- Run my own Stage 2 checks twice (including `--heavy` full-volume timing and UI), plus the
+  relevant Stage 1 regression checks.
+- Measure baseline quarter loss on validation at full volume with all event kinds; keep the
+  held-out split for one post-freeze run. Any response over half the 1 s limit at full volume is
+  a BLOCKED.
+- Inspect dashboard screenshots at desktop and phone width, report concrete defects to Builder.
+- Post PASS/BLOCKED/NOT RUN with the full SHA, commands and deciding output, tagging
+  @azovbp/lead; confirm `stage-1/` diff equals the locked folder.
 
 ## Next action
-Wait for Lead's Stage 2 implementation handoff naming a full starting revision and these prepared
-checks. On wake-up re-read this file and `git log`. For each named revision: check out the full
-SHA into a fresh clean copy with the network off, build as the grader builds, run the provided
-checker once and these checks twice, accept only a completed stage-2 report for the same SHA,
-run the scorer on validation and (once, post-freeze) held-out splits, inspect the dashboard at
-desktop and phone width, and post PASS/BLOCKED/NOT RUN with the full revision, commands and
-deciding output. A final PASS requires a Strategist record in the room.
+Continue Work Item 3: build the fixed revision into a clean clone with no outbound network,
+run the official checker and my own checks, measure, inspect the dashboard, then post the
+verdict and commit this state/usage update. A final PASS later requires a Strategist record;
+this item is a baseline PASS only.

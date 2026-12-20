@@ -164,7 +164,9 @@ class Resp:
         assert isinstance(self.body, dict), f"body is not an object: {self.text[:200]!r}"
         got = named(self.body, want)
         assert got == want, f"fields differ: {got!r} != {want!r}"
-        return got
+        # `named` prunes to the shape of `want`; callers pass {} for nested objects and then
+        # inspect subfields, so return the full body rather than the pruned projection.
+        return self.body
 
 
 class Client:
@@ -497,7 +499,9 @@ def s2c010(ctx):
         release(ctx, e, "libz", "1.0.0").require(201)
         release(ctx, e, "libz", "1.1.0").require(201)
         advise(ctx, aid, e, "libz", [{"introduced": None, "fixed": "1.1.0"}]).require(201)
-        scan(ctx, "d1", ref(e, "libz", "1.0.0")).require(200)
+    # A scan replaces everything the deployment runs (§8): both packages must be in one scan.
+    scan(ctx, "d1", ref("wren", "libz", "1.0.0"),
+         ref("crane", "libz", "1.0.0")).require(200)
     allrows = exposures(ctx)["exposures"]
     assert {e["advisory_id"] for e in allrows} == {"A1", "A2"}
     wren = exposures(ctx, ecosystem="wren")["exposures"]
@@ -545,9 +549,11 @@ def s2c012(ctx):
         scan(ctx, dep, ref("wren", "libz", "1.0.0")).require(200)
     plan = ctx.post(OPS, "/plans", {"day": 0, "slots": 2}).require(201).fields({"plan": {}})["plan"]
     ups = plan["upgrades"]
-    # One shared slot closes all three; a second slot would close nothing else, so rule 4
-    # allows the plan to take fewer than `slots` slots.
-    assert len(ups) == 3 and all(same("wren", u["version"], "1.1.0") for u in ups), ups
+    # The range is introduced=None, fixed=1.2.0, so 1.1.0 is still inside it and does not
+    # close the exposure. The oldest released version that closes it is 1.2.0, and all three
+    # upgrades to that one wren version share a single slot; a second slot closes nothing else,
+    # so rule 4 allows the plan to take fewer than `slots` slots.
+    assert len(ups) == 3 and all(same("wren", u["version"], "1.2.0") for u in ups), ups
     again = ctx.post(OPS, "/plans", {"day": 0, "slots": 2})
     again.require(409, "already_planned")
     return {"upgrades": len(ups), "slots_used": 1, "slots_allowed": 2}
@@ -559,7 +565,10 @@ def s2c012(ctx):
 def s2c013(ctx):
     ctx.reset()
     release(ctx, "heron", "libz", "2.0").require(201)
-    ctx.post(FEED, "/yanks", {"package": "libz", "version": "3.0", "day": 0}
+    # "3.0.0" is a valid plain version that was never released. Body validation passes and the
+    # state check returns 409. (A text like "3.0" is not a plain version and would be 422 at
+    # the body-validation step, which §4 places before the state check.)
+    ctx.post(FEED, "/yanks", {"package": "libz", "version": "3.0.0", "day": 0}
              ).require(409, "unknown_release")
     got = ctx.post(FEED, "/yanks", {"ecosystem": "heron", "package": "libz",
                                     "version": "2.0.0", "day": 0}).require(200)
@@ -638,7 +647,9 @@ def s2c016(ctx):
 
 @check("S2C017", ["S2-024", "S2-037", "S2-040"])
 def s2c017(ctx):
-    ctx.reset()
+    reset = fleet()
+    reset["deployments"][0]["windows"] = list(range(7))  # d1 is upgradable every day
+    ctx.reset(reset)
     release(ctx, "plain", "libz", "1.0.0").require(201)
     release(ctx, "plain", "libz", "1.2.0").require(201)
     advise(ctx, "A1", "plain", "libz", [{"introduced": None, "fixed": "1.2.0"}]).require(201)
@@ -722,7 +733,9 @@ def s2c019(ctx):
         ctx.post(OPS, "/freezes", {"deployment_id": deployments[i]["deployment_id"],
                                    "from": 3 + i, "until": 5 + i, "day": 1 + i},
                  key=newkey()).require(201)
-    for day in range(2, 30):
+    # The yanks/freezes above raise the highest accepted day to 6, so plans must start at 7:
+    # a lower day is refused with stale_time (§3) before any plan is made.
+    for day in range(7, 30):
         ctx.post(OPS, "/plans", {"day": day, "slots": 1000}).require(201)
     ctx.get(OPS, "/summary").require(200)
     exposures(ctx, limit=500)
@@ -925,7 +938,9 @@ def s2c033(ctx):
         release(ctx, e, "libz", "1.0.0").require(201)
         release(ctx, e, "libz", "1.1.0").require(201)
         advise(ctx, aid, e, "libz", [{"introduced": None, "fixed": "1.1.0"}]).require(201)
-        scan(ctx, "d1", ref(e, "libz", "1.0.0")).require(200)
+    # A scan replaces everything (§8): both packages go in one scan so both exposures open.
+    scan(ctx, "d1", ref("wren", "libz", "1.0.0"),
+         ref("crane", "libz", "1.0.0")).require(200)
     driver, browser, context, page, external = _ui_open(ctx, 1280, 800)
     try:
         page.goto("/dashboard")

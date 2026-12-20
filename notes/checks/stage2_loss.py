@@ -179,23 +179,28 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
                                                  if v is not None else None)
                                for p, v in row["packages"].items()}
 
-    # History of what was released, by (ecosystem/package) key, in release order.
-    history: dict[str, list[str]] = {}
+    # History of what was released, by (ecosystem/package) key, as (day, version) in release
+    # order. The day is needed so a yank never targets a version released after its own day.
+    history: dict[str, list[tuple[int, str]]] = {}
     for events in q["days"]:
         for row in events["releases"]:
-            history.setdefault(keyof(row), []).append(row["version"])
+            history.setdefault(keyof(row), []).append((events["day"], row["version"]))
     yanked: set[tuple[str, str]] = set()
 
-    # Yanks and freezes land on mid-period days too; a yank always targets an older release so
-    # a newer, non-yanked closer remains.
+    # Yanks and freezes land on mid-period days too. A yank may only name a version released on
+    # or before its day (§ "Yanked releases": an unreleased version is 409 unknown_release), so
+    # candidates are restricted to versions released by `day`. One newer released-so-far version
+    # is deliberately left unyanked so a non-yanked closer remains for the starting policy.
     for events in q["days"]:
         day = events["day"]
         if day and kind in ("mixed", "yanks-freezes", "ecosystem-orders", "token-rotation") \
                 and rng.random() < 0.3:
-            choices = [key for key, versions in history.items() if len(versions) >= 2]
+            available = {key: [v for rd, v in vs if rd <= day]
+                         for key, vs in history.items()}
+            choices = [key for key, versions in available.items() if len(versions) >= 2]
             if choices:
                 key = rng.choice(choices)
-                versions = history[key]
+                versions = available[key]
                 pick = next((v for v in reversed(versions[:-1])
                              if (key, v) not in yanked), None)
                 if pick is not None:
@@ -560,13 +565,26 @@ def _audit(svc, oracle: Oracle) -> None:
     if rows != oracle.shown():
         raise Broken(f"exposures differ: service {rows[:2]}, oracle {oracle.shown()[:2]}")
     for ecosystem in ECOSYSTEMS:
-        status, body, _ = svc.get("ops", "/exposures", params={"ecosystem": ecosystem,
-                                                               "limit": 500})
-        _expect(status, 200, f"exposures filter {ecosystem}", body)
-        got = [{k: row.get(k) for k in FIELDS} for row in body["exposures"]]
-        expect = [r for r in oracle.shown() if r["ecosystem"] == ecosystem][:50]
-        if got != expect:
-            raise Broken(f"exposures filter {ecosystem}: {got[:1]} != {expect[:1]}")
+        # The service returns up to `limit` rows per page (default 100, max 500). Compare the
+        # whole filtered list, paginating with `after` when an ecosystem has more than one page;
+        # the old [:50] slice wrongly assumed the limit=500 page contained only 50 rows.
+        rows_e, after = [], None
+        while True:
+            params = {"ecosystem": ecosystem, "limit": 500}
+            if after:
+                params["after"] = after
+            status, body, _ = svc.get("ops", "/exposures", params=params)
+            _expect(status, 200, f"exposures filter {ecosystem}", body)
+            page = body["exposures"]
+            rows_e += [{k: row.get(k) for k in FIELDS} for row in page]
+            if not body.get("has_more"):
+                break
+            if not page:
+                raise Broken(f"exposures filter {ecosystem}: has_more with no rows")
+            after = f"{page[-1]['deployment_id']}/{page[-1]['advisory_id']}"
+        expect = [r for r in oracle.shown() if r["ecosystem"] == ecosystem]
+        if rows_e != expect:
+            raise Broken(f"exposures filter {ecosystem}: {rows_e[:1]} != {expect[:1]}")
 
 
 compare = s1.compare
