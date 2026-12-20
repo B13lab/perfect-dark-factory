@@ -1,80 +1,60 @@
 # Verifier state
 
 ## Current task
-Stage 3, Work Item 3 — fresh baseline verdict on Builder's latency fix. Lead's fresh
-handoff (2026-12-20T10:07:45Z) named Builder revision
-`30f6f13133d96530afd39e5d6f3fc884bd51a9e4` (branch `builder/stage-3-latency`, parent
-`8245fbfe3d97e8aac5d767e5fb8304e3887daa57`). Branch `verifier/stage-3-baseline2`
-created from that revision. Result repository `C:\df\dark-factory`; WSL
-`/mnt/c/df/dark-factory`.
+Stage 3, final verdict on the integrated revision (Work Item 4). Lead's continuation handoff
+(2026-12-20T13:49:01Z) instructed resuming the interrupted post-freeze held-out measurement and
+finishing the final verdict. Integrated revision `e99bb7bedd2b70f8abc9ec9e9f0dfba41031afe0`
+(`main`, parent strategist record `2b831c4`). Branch `verifier/stage-3-final` from `e99bb7b`.
+Result repository `C:\df\dark-factory`; WSL `/mnt/c/df/dark-factory`.
 
 ## Verdict
-**BASELINE PASS** (stage stays open for the Strategist record). Verified revision:
-`30f6f13133d96530afd39e5d6f3fc884bd51a9e4` for all product evidence; the room post
-names the exact final branch-head SHA including these notes commits. No requirement is
-broken. The previous BLOCKED on `| Per-request timeout | 1 s (10 s for POST /_test/reset
-and POST /_test/import) |` (`C:\df\spec\stage-1.md:52`, continued into Stage 3) is
-cleared at full stated volume.
+**FINAL PASS**. Verified revision is the integrated `e99bb7b` product code; the room post names
+the exact final branch-head SHA including the notes commits made for this item. No requirement is
+broken, there are no held-out regressions, and both latency half-limits hold. The previous
+per-request-timeout BLOCKED on `C:\df\spec\stage-1.md:52` was already cleared at the baseline
+PASS `30f6f13` and is confirmed again on the held-out set.
 
-Deciding evidence (all foreground, fresh build from `stage-3/Dockerfile`,
-`docker run -d --cpus 2 --memory 3g -e PORT=8080`, single client with the stated 1 s /
-10 s timeouts, whole 180-day period, every request timed with endpoint attribution
-including timed-out calls):
+Deciding evidence for this final item:
+- Integration identity: product diff `30f6f13 → e99bb7b` for stage-1..4 empty; stage-1 equals
+  locked `20ececc4`, stage-2 equals locked `2a3213a1`; `stage-3/` has exactly `.dockerignore`,
+  `Dockerfile`, `RUN.md`, `app.py`; no `stage-4/` path. `stage-3/app.py` SHA256
+  `96895146...` matches host and fresh image.
+- Strategist record `2b831c4` (NO CANDIDATE, two-candidate budget unspent) is committed in the
+  integrated revision and present in the room, satisfying the final-PASS precondition. No
+  verifier paired comparison of a candidate is required.
+- Scorer repair `notes/checks/stage3_loss.py::_add_bundles` kept (tune-split `409
+  unknown_release` defect): `self-test` PASS, flagged tune seeds `bad_refs=0/dup_rel=0`, and
+  all 17 validation and 17 held-out quarters byte-identical before and after the repair.
+  Validation and held-out cases are unaffected.
+- Single post-freeze held-out split, run once (4 foreground batches of 5+5+5+2, one case per
+  limited container, incremental per-case JSON; no case relaunched), 17/17 valid, 0 broken,
+  0 regressions: mean difference vs starting policy `705,594,377.176`, SE `98,765,029.963`
+  (mean > 2×SE), mean without best case `659,348,661.0`, largest single loss `4,839,371,361`
+  (case 8, not a regression), all 17 by-kind means positive, verdict BETTER.
+- Held-out latency: 336,359 calls (336,342 normal + 17 reset), 0 timeouts, `over_half=0` on all
+  12 normal endpoints; slowest normal `0.2956 s` (`POST /deployments/:id/scans`, limit 1 s,
+  half-limit 0.5 s); slowest anywhere `2.1336 s` (`POST /_test/reset`, limit 10 s, half-limit
+  5 s). All 17 cases audited (summary, exposures+`via`, `as_of` reads) against the oracle.
+- Raw output: `C:\df\work\s3-final\heldout-full-n17.json` and per-case
+  `C:\df\work\s3-final\heldout-cases\case-{i}.json`; full method in `notes/stage-3-final.md`.
 
-- Official checker, RUN_ID `s3-vbl2`: `state=completed`, schema 2, `revision=30f6f13`,
-  stages 1/2/3 pass, stage 4 overshoot fail, `claimed_stage=3`, `overshoot=null`.
-  Raw `C:\df\work\checks\s3-vbl2\report.json`.
-- Own Stage 3 checks twice: 43/43 PASS each, identical status sets, no SKIP. Full-volume
-  S2C019 slowest 0.144/0.152 s; S3C013 slowest 0.167/0.238 s; SIGKILL restarts
-  S2C020/S3C012 PASS; genuine locked-stage-2 import S3C011 PASS (day floor 3); UI
-  desktop+phone screenshots inspected in before-open, open, error and dashboard states
-  (visible/readable, good contrast, no overflow); keyboard/contrast checks PASS.
-  Raw `C:\df\work\s3-b2-out\own-r1.json`, `own-r2.json`, `s3-b2-ui\`.
-- Previously slow cases, strict 1 s: case 14 (`requires`) no timeout/broken, slowest
-  normal 0.175 s (`POST /plans` 0.173 s), loss 695,533,291; case 12 (`yanks-freezes`)
-  no timeout, slowest normal 0.247 s (`POST /releases` 0.156 s, was 2.586 s), loss
-  479,617,170; case 9 (`max-volume`) no timeout, slowest normal 0.262 s (`POST /plans`
-  0.168 s), loss 635,583,738. `POST /_test/reset` max 1.39 s over all runs (10 s
-  limit, far under the 5 s half-limit).
-- `as_of` sweep on a full-volume export from my own play (300 deployments / 3,000
-  releases / 600 advisories / highest day 179): `GET /deployments/{id}?as_of` 0.0845 s,
-  `GET /summary?as_of` 0.0455 s, `GET /exposures?as_of` 0.0336 s. 50-thread mixed
-  read/write/as_of burst plus one plan: max 0.2958 s, plan 0.2726 s, nothing over
-  0.5 s. No requirement to support concurrency is broken.
-- Slowest normal endpoint anywhere in the 17 full-size plays: 0.423 s on case 8
-  (`GET /exposures`, under four-way parallel load), still below the 0.5 s half-limit.
-
-Every normal 1 s endpoint stayed at or below 0.423 s at full stated volume, well under
-half the stated limit; reset/import stayed below 1.4 s against their 10 s limit. This
-clears the latency BLOCKED without any functional or quality regression:
-
-- All 17 named full-size validation kinds rerun fresh on `30f6f13`: 17 valid, 0 broken,
-  0 failed calls, 0 regressions; every by-kind difference equals the value recorded on
-  the earlier revision. Mean difference vs the Stage 3 starting policy 905,577,505.765,
-  SE 111,808,996.927 (mean > 2×SE), mean with best case left out 866,918,263.625,
-  largest single candidate loss 3,492,801,140 (`null-ranges`). Held-out split UNRUN.
-  Raw `C:\df\work\s3-b2-timing\loss-validation-all17.json`.
+Baseline-PASS evidence at `30f6f13` / `220d19c` is referenced, not re-run on unchanged product
+code: checker `s3-vbl2` completed (stages 1/2/3 pass, claimed stage 3), own checks 43/43 twice,
+17-kind validation comparison and full-volume timing.
 
 ## Branch and files
-Branch `verifier/stage-3-baseline2` from `30f6f13`; only `notes/` changed; no
-`stage-1/`, `stage-2/`, `stage-3/` or `stage-4/` product source was edited.
-`git diff --stat 30f6f13133d96530afd39e5d6f3fc884bd51a9e4 HEAD -- stage-1 stage-2
-stage-3 stage-4` is empty; `stage-1/` = `20ececc4...` and `stage-2/` = `2a3213a1...`
-unchanged. `notes/checks/`, requirements registries and the Stage 3 contract are
-byte-identical to parent `8245fbfe...` — no tool or scorer defect found this round.
+Branch `verifier/stage-3-final` from `e99bb7b`; only `notes/` changed. No `stage-1/`, `stage-2/`,
+`stage-3/` or `stage-4/` product source was edited. `git diff --stat 30f6f13 <final-sha> --
+stage-1 stage-2 stage-3 stage-4` is empty; locked folders are unchanged.
 
 - `notes/state/verifier.md` — this state.
 - `notes/usage/verifier.md` — usage record, including this item.
-- `notes/stage-3-measurement-baseline2.md` — fresh full-volume latency and paired-loss
-  evidence with the deciding requirement and commands.
+- `notes/stage-3-final.md` — final held-out evidence, commands and verdict.
+- `notes/checks/stage3_loss.py` — retained scorer repair (notes only).
 
 ## Open items
-- Held-out split remains **UNRUN** (reserved for the single post-freeze final run).
-- Strategist record for Stage 3 still needed for a final PASS.
+- None. Held-out split is spent; final verdict posted.
 
 ## Next action
-On a new handoff from the Lead: if it is the integrated revision after the Strategist
-record, confirm the record is in the room, check integration identity on unchanged code
-and issue the final PASS without duplicating this run's full suite. Re-read this file
-and `git log` first. Do not carry this revision's checker acceptance to a newer SHA with
-changed product source.
+None for this stage. Lead fast-forwards `main`, tags `stage-3-locked`, verifies hashes, then opens
+Stage 4. On a new work item, re-read this file and `git log` first.

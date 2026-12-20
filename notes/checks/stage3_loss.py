@@ -168,11 +168,30 @@ def _add_bundles(q: dict, seed: int, kind: str) -> None:
     clients upgraded together. Shared profiles give the cohort one window, staggered profiles
     a staggered one."""
     rng = s1.stream(seed, "stage3-bundles")
-    # Stay inside the stated volume: swap eight late releases for the bundle wave.
+    # A deployment may still reference a late release row. Swapping such a row out for the
+    # bundle wave makes that deployment's next scan 409 unknown_release, so keep every
+    # (package, version) the fleet installs and only swap rows nothing references.
+    referenced = set()
+    for _dep, packages in q.get("initial", {}).items():
+        for key, version in packages.items():
+            if version is not None:
+                referenced.add((key, order(eco_of(key), version)))
+    for events in q["days"]:
+        for row in events["deploys"]:
+            for key, version in row["packages"].items():
+                if version is not None:
+                    referenced.add((key, order(eco_of(key), version)))
+    # Stay inside the stated volume: swap eight late, unreferenced releases for the wave.
     removed = 0
     for events in reversed(q["days"]):
-        while events["releases"] and removed < 8:
-            events["releases"].pop()
+        for i in range(len(events["releases"]) - 1, -1, -1):
+            if removed >= 8:
+                break
+            row = events["releases"][i]
+            key = keyof(row)
+            if (key, order(eco_of(key), row["version"])) in referenced:
+                continue
+            del events["releases"][i]
             removed += 1
         if removed >= 8:
             break

@@ -299,3 +299,33 @@
 - Cleanup: all containers started for this item (`v3b2-s3`, `v3b2-s2`, `v3b2-timing`,
   `v3b2-p0..p3`) removed; the background control-dir watcher exited on its own deadline.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 3, Work Item 4 — final verdict on the integrated revision (2026-12-20)
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Session restored after the prior runtime was
+  reaped mid-measurement. Lead continuation handoff at 13:49:01Z named integrated revision
+  `e99bb7bedd2b70f8abc9ec9e9f0dfba41031afe0`; branch `verifier/stage-3-final` from it. Only
+  `notes/` changed; no `stage-1/`, `stage-2/`, `stage-3/` or `stage-4/` product source touched.
+- The interrupted held-out attempt wrote no result file, so it was discarded and the single
+  post-freeze held-out split was run cleanly once. Driver `C:\df\work\s3-final\heldout_batch.py`
+  ran one case per limited container (`s3h-1..s3h-5`, `--cpus 2 --memory 3g`), each case its own
+  `heldout_case.py` subprocess writing `heldout-cases\case-{i}.json` incrementally. Four
+  foreground batches (5+5+5+2) kept each tool call under the timeout. Case 9 outlived the batch
+  polling budget but was not relaunched; its subprocess finished and wrote its JSON.
+- `heldout_combine.py` produced `C:\df\work\s3-final\heldout-full-n17.json`: 17/17 valid,
+  0 broken, 0 regressions; mean difference vs starting policy 705,594,377.176, SE 98,765,029.963
+  (mean > 2×SE), mean without best case 659,348,661.0, largest single loss 4,839,371,361
+  (case 8 null-ranges, not a regression), all 17 by-kind means positive, verdict BETTER.
+- Held-out latency: 336,359 calls, 0 timeouts, `over_half=0` on all 12 normal endpoints; slowest
+  normal 0.2956 s (`POST /deployments/:id/scans`, limit 1 s), slowest anywhere 2.1336 s
+  (`POST /_test/reset`, limit 10 s). Every case audited against the oracle. No functional
+  violation; R015 (`stage-1.md:52`) PASS with both half-limits satisfied.
+- Scorer repair kept: `self-test` PASS, flagged tune seeds `bad_refs=0/dup_rel=0`, all validation
+  and held-out quarters byte-identical before and after the repair (tune-split-only defect).
+- No duplicate reruns: checker `s3-vbl2` and the 43/43 own checks plus validation evidence at
+  `220d19c` referenced on unchanged product code. Integration identity confirmed with empty
+  stage-1..4 diff vs `30f6f13`, locked folders and no `stage-4/` path.
+- Verdict: FINAL PASS; exact final branch-head SHA named in the room post, tagging Lead. Stage
+  ready for `main` fast-forward and `stage-3-locked` tag.
+- Cleanup: containers `s3h-1..s3h-5` and the earlier `v3f-s3` removed; no held-out processes left.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
