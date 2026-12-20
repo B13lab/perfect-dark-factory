@@ -40,3 +40,5 @@
   heavy full-volume check, manual SIGKILL restart test, loss plays end to
   end (6 medium + 1 full), and two official checker runs (both stage 1 PASS
   on shipped checks). No external services used; no spend beyond model use.
+
+- Stage 4 Work Item 2 (2026-12-20): model muse-ember-1.1 (opencode-go). One long session: read Stage 4 registry/contract/checks/scorer and the locked Stage 3 service, implemented stage-4/ (moment replay, amendments/withdrawals, late exploits/scans, known reads, acceptances, v4 export/import), debugged a planner rule-4 miss on the official sample, ran own checks in Docker, heavy full-volume check, SIGKILL restart test, loss self-test and tune plays, and official checker stage 4 runs. No external services used; no spend beyond model use. Held-out not run.

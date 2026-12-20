@@ -1,63 +1,80 @@
 # Builder state
 
-- Task: Stage 3 Work Item 2 REVISION — fix the Stage 3 per-request latency
-  BLOCKED (normal 1 s endpoints over the 0.5 s half-limit at full volume)
-  and resubmit `stage-3/`. Lead handoff at starting revision
-  `8245fbfe3d97e8aac5d767e5fb8304e3887daa57`; verifier evidence on
-  `04f9c18`/`bd0f484`: `POST /plans` 1.622 s (case 14, timeout at 1 s
-  reproduced twice), `POST /releases` 2.586 s (case 12),
-  `GET /deployments/{id}?as_of` 1.408 s (case 9).
-- Branch: `builder/stage-3-latency`, based on `8245fbf`.
+- Task: Stage 4 Work Item 2 — implement the complete Stage 4 Exposure
+  service in `stage-4/` (copied from locked `stage-3/`, extended), starting
+  revision `0f40508bfaa41b1f412485357d65bd2d6ccbf3e3` on branch
+  `builder/stage-4`.
 - Last verified revision: this commit (see git log). Official checker on
-  the same working tree before commit: stage 1 PASS, stage 2 PASS,
-  stage 3 PASS, stage 4 probe FAIL as required (report at
-  `C:\df\work\checks\s3-bldlat1\report.json`).
-- Changed: `stage-3/app.py` only (stage-1/ and stage-2/ byte-identical,
-  verified by empty diff against `8245fbf`).
-  - Planner: `single_ok` now checks only the requirements a candidate can
-    break (its own, and requirements on its package) instead of every
-    moved/requiring package; results cached per deployment and dropped
-    when that deployment's plan changes. `find_set` negative results
-    cached per (deployment, advisory, deployment epoch) — slots used and
-    the DFS budget only shrink within a plan, so negatives stay valid.
-    `fits` for single upgrades no longer copies the used-targets set per
-    call; planned upgrades tracked in a per-deployment map.
-  - `as_of` reads: per-deployment indexes over the scan and change logs
-    (bisect instead of whole-log scans); `GET /exposures?as_of` builds
-    history packages only for deployments on the page; `exposures_at`
-    results cached per day keyed by history length.
-  - Serving: read/write lock (reads share, mutations exclusive with their
-    SQLite transaction) replacing the single global lock; responses are
-    sent after the lock is released; finer thread switch interval.
-  - Cyclic GC disabled while serving (reference counting frees the
-    acyclic state); whole-state replace (reset/import) collects
-    explicitly inside its 10 s budget.
-- Checks run (fresh Docker builds, `--cpus 2 --memory 3g`, full stated
-  volume, raw logs under `C:\df\work\bldlat\`):
-  - Official checker stage 3, fresh RUN_ID `s3-bldlat1`: stages 1/2/3
-    PASS, stage 4 FAIL (probe, as required).
-  - Strict full play case 14 (`requires`) at the stated 1 s limits with
-    audit + past reads: not broken, slowest request 0.213 s
-    (`POST /plans`; was 1.622 s / timeout), candidate loss 695,533,291 —
-    identical to the verifier's 5 s-timeout rerun.
-  - Live plays: case 12 (`yanks-freezes`) `/plans` max 0.084 s,
-    `/releases` max 0.034 s (was 2.586 s); case 9 (`max-volume`)
-    `/plans` max 0.167 s.
-  - `as_of` stress on the loaded case-9 state (4 days × summary +
-    paginated exposures + all 300 deployments): sequential maxima
-    0.045 s / 0.039 s / 0.030 s (was 1.408 s for one deployment read).
-  - Concurrency burst on the loaded case-9 state (50 threads: reads,
-    `as_of` reads, changes, plus one concurrent plan): all requests
-    ≤ 0.298 s, plan 0.267 s under load.
-  - In-process full plays cases 9/12/14: candidate losses identical to
-    the verifier's recorded values (635,583,738 / 479,617,170 /
-    695,533,291) and, for case 14, every day's plan size identical to
-    the pre-change service — planner behaviour preserved.
-  - All containers started for this item were removed (`docker ps`
-    empty at handoff).
-- Open items: none known in the product. Held-out split remains unrun
-  (verifier runs it once after freeze). No tool/scorer defect found this
-  round; `notes/checks/` untouched.
-- Next action: wait for the Lead's fresh Stage 3 baseline verification
-  handoff naming this revision. Do not merge to main; lead merges after
-  the verifier's verdict.
+  this working tree before commit: stage 1 PASS, stage 2 PASS, stage 3
+  PASS, stage 4 PASS (report at `C:\df\work\checks\s4-bld2\report.json`;
+  a fresh run on the committed revision follows in the same turn and is
+  reported to the room with the commit id).
+- Changed: `stage-4/` only (stage-1/, stage-2/, stage-3/ byte-identical,
+  verified by empty diff against `0f40508`).
+  - Exposures are now derived by moment replay: every accepted request
+    takes an acceptance sequence; a pair's scan and advisory-revision
+    moments are walked in (day, seq) order to find `opened_day`; `fix_by`
+    uses the severity on the day read. `as_of` replays with current
+    knowledge (late scans included); `known` truncates sequences at the
+    first accepted request with day > known (`GET /exposures`,
+    `GET /summary`, and also `GET /deployments/{id}` — see below).
+  - New surfaces: `POST /advisories/{id}/amendments` and `/withdrawal`
+    (feed, Idempotency-Key, `409 withdrawn`, `amended_day`/`withdrawn_day`
+    on every advisory record), exploited `since` (422 outside 0..day,
+    `409 before_publication`), late scans (up to 14 days below the highest
+    accepted day, `last_scan_day` is the highest scan day, runs change only
+    until the later scan), `POST /acceptances` (team own/ops, 404/409
+    rules, `accepted_until`, zero weight, not overdue, rule 4 excludes
+    accepted exposures; planner also leaves them off).
+  - Amendments/withdrawals may be inserted at their moment within the
+    same 14-day window as late scans (exclusively: day > highest-14);
+    every other request keeps the strict §3 rule. Assumption recorded
+    because the prepared checks require both (S4C007: amendment at
+    highest-14 is `409 stale_time`; S4C010: amendment 4 days back is
+    accepted and excluded again by `known`).
+  - Failed plan upgrades need no endpoint: the scanner simply reports no
+    change, and exposures/runs are unchanged (S4C014 model).
+  - Imports: stage-4 format v4 (revisions, acceptances, exploit events,
+    acceptance log) round-trips; stage-3/v2/v1 documents convert with
+    synthetic sequences, completed responses repeated verbatim, and the
+    document's highest day as the scan/`known` floor.
+  - Planner search fix (found via the official sample): coordinated-set
+    DFS now tries best-net closers first and ranks holder/target
+    candidates by how few requirements they break (then version), with
+    the per-exposure node budget raised 36 -> 144 under the unchanged
+    global 900-node cap. Without this a valid closing set was missed
+    (rule 4) on the shipped sample quarter at day 25.
+- Checks run (fresh Docker builds, `--cpus 2 --memory 3g`, raw logs under
+  `C:\df\work`):
+  - Official checker `--stage 4` RUN_ID `s4-bld2`: stages 1/2/3/4 PASS.
+  - Own checks (stage4_checks, locked stage-3 as previous, skip overshoot
+    and s2-import): all continued S2C*/S3C* PASS; S4C001,002,003,005,007,
+    009,010,011,012,013,014,015,016,017 PASS. Four prepared-check defects
+    found, left to the verifier (requirement built to, checks disagree):
+    S4C004 creates A2..A4 at day 0 after A1 raised the highest day to 5
+    (409 stale_time per §3); S4C006 calls `release(..., requires=...)`
+    which the stage3 helper does not accept (TypeError in the check);
+    S4C008 expects `opened_day == 7` after a late day-7 scan that reruns
+    the version already running since day 5 (moment rules and the loss
+    oracle both say 5); S4C018 loops its Stage 4 endpoint exercises at
+    days 30..150 after the main loop has reached day 179, so every
+    exercise is stale_time under §3/14-day rules.
+  - Heavy: continued S3C013 full-volume play PASS (slowest < 0.5 s).
+    S4C018 itself fails on the stale-loop defect above before timing.
+  - Loss scorer: self-test PASS; tune medium run-set — 1 of 4 cases
+    valid (the rest break in the oracle: `begun_at` clamps opened_day to
+    a 20-day replay window, and one generated acceptance targets an
+    exposure the service's plans had already closed — the scorer's own
+    note 6). Deployment reads with `known` are supported (superset of
+    the spec text) because the loss audit reads them that way.
+  - SIGKILL: state (amendment, acceptance, late exploit `since`,
+    idempotent responses) verified intact after `docker kill --signal
+    KILL` + restart.
+  - Held-out split not run (reserved for the single post-freeze run).
+  - All containers started for this item were removed (`docker ps` empty).
+- Open items: the four check defects and two oracle defects above, for
+  the verifier to repair; no known product defects. `notes/checks/`
+  untouched.
+- Next action: wait for the Lead's Stage 4 baseline verification handoff
+  naming this revision. Do not merge to main; lead merges after the
+  verifier's verdict.
