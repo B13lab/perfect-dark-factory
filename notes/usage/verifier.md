@@ -356,3 +356,24 @@
   withdrawal/late-exploit, by-moment exposure, late scan, known, acceptance, failed upgrade,
   Stage 4 starting policy.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 3 — baseline verdict on Builder's eee0c68
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff (2026-12-20T15:20Z) named
+  revision `eee0c68e1772479dfeb7fcc651e26f56ead67d76` on `builder/stage-4`. Branch
+  `verifier/stage-4-verify` created from it; only `notes/` touched by this seat.
+- Independently resolved the Builder-flagged check/scorer defects against `stage-4.md` and the
+  harness `world_4.py`: amendments/withdrawals are always sent at the current day there, so §3's
+  strict rule applies (S4C007 already encodes it; the Builder's "14-day window" assumption is
+  not a product requirement). Repairs, all in `notes/checks/`:
+  S4C004 create the day-0 advisories before the day-5 one; S4C006 use `s3._rel3`/`s3._req`
+  instead of `release(..., requires=...)`; S4C008 `opened_day` 5, not 7, for a late scan that
+  re-reports an already-running version; S4C018 exercise Stage 4 endpoints at day 179 (the
+  highest accepted day) not stale days 30..150, choose acceptance targets from current
+  `/exposures`, and time real `Resp` objects rather than the dict returned by `exposures()`.
+  Scorer: `begun_at` now replays 0..day exactly (memoised per accepted day) instead of a
+  20-day clamp; `play` records a legitimate `409 not_exposed` in `skipped_acceptances` and
+  applies it to neither oracle (note 6).
+- Foreground self-tests after repair: `py_compile` clean; `stage4_checks.py --list` = 61;
+  `stage4_loss.py self-test` PASS in 7.918 s. Raw output `C:\df\work\checks\s4-verify-list.txt`
+  and `C:\df\work\loss\s4-verify-selftest.txt`. Held-out split unspent.

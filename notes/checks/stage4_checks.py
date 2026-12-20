@@ -68,6 +68,8 @@ inside = s3.inside
 fix_by = s3.fix_by
 named = s3.named
 _plan3 = s3._plan3
+_rel3 = s3._rel3
+_req = s3._req
 _row = s3._row
 
 CHECKS: list[tuple[str, list[str], object]] = []
@@ -250,10 +252,14 @@ def s4c003(ctx):
 def s4c004(ctx):
     """Late exploit: `since` bounds, before_publication, exploited_day, already, §12, withdrawn."""
     ctx.reset()
-    # Create all four advisories before any flag raises the highest accepted day.
-    for aid in ("A1", "A2", "A3", "A4"):
+    # A1 must be published at day 5 so `since: 4` is before publication. Creating it first
+    # would raise the highest accepted day to 5 and make the day-0 advisories below stale
+    # (§3, every request other than a scan keeps the strict rule). Create those first, then A1.
+    for aid in ("A2", "A3", "A4"):
         advise(ctx, aid, "plain", "libz", [{"introduced": None, "fixed": "1.1.0"}],
-               day=5 if aid == "A1" else 0).require(201)
+               day=0).require(201)
+    advise(ctx, "A1", "plain", "libz", [{"introduced": None, "fixed": "1.1.0"}],
+           day=5).require(201)
 
     for bad in (-1, 6, "2", 2.5, None, True):
         exploit(ctx, "A1", {"day": 5, "since": bad}).require(422, "validation_failed")
@@ -323,8 +329,8 @@ def s4c006(ctx):
     ctx.reset()
     release(ctx, "wren", "libz", "1.0.0").require(201)
     release(ctx, "wren", "libz", "1.1.0").require(201)
-    release(ctx, "wren", "api", "1.0.0", requires=[
-        {"package": "libz", "range": {"introduced": None, "fixed": "1.1.0"}}]).require(201)
+    _rel3(ctx, "wren", "api", "1.0.0", requires=[
+        _req("libz", None, "1.1.0")]).require(201)
     advise(ctx, "A1", "wren", "libz", [{"introduced": None, "fixed": "1.1.0"}],
            severity=80).require(201)
     scan(ctx, "d1", ref("wren", "api", "1.0.0"), ref("wren", "libz", "1.0.0"),
@@ -395,7 +401,10 @@ def s4c008(ctx):
 
     assert _row(exposures(ctx, as_of=6), "d1", "A1")["opened_day"] == 5
     row = _row(exposures(ctx, as_of=7), "d1", "A1")
-    assert row is not None and row["opened_day"] == 7 and row["version"] == "1.0.0", row
+    # The day-7 late scan re-reports the version already running since day 5. Nothing in
+    # (5, 7) stopped rule 2 from holding, so this is the same exposure, opened on day 5 —
+    # not a new one opened on day 7.
+    assert row is not None and row["opened_day"] == 5 and row["version"] == "1.0.0", row
     assert _row(exposures(ctx, as_of=9), "d1", "A1") is not None     # until the later scan
     assert _row(exposures(ctx, as_of=10), "d1", "A1") is None        # day 10 scan wins
     assert _row(exposures(ctx), "d1", "A1") is None
@@ -748,26 +757,39 @@ def s4c018(ctx):
               scan(ctx, dep, ref("plain", pkg, "1.0.0"), day=day).require(200))
         t("POST /plans", ctx.post(OPS, "/plans", {"day": day, "slots": 5}).require(201))
 
-    # Exercise every Stage 4 endpoint once per 30 days, all at a non-stale day.
-    for n, day in enumerate((30, 60, 90, 120, 150)):
+    # The main loop above has already accepted day 179, so every day below 179 is stale
+    # (§3: only scans get the 14-day allowance). Exercise each Stage 4 endpoint at day 179,
+    # which equals the highest accepted day and is therefore accepted. Earlier drafts used
+    # days 30..150 and only timed the 409 stale_time path.
+    day = 179
+    for n in range(5):
         t("POST /advisories/{id}/amendments",
           amend(ctx, "A000_0", {"day": day, "severity": 50}).require(200))
         t("POST /advisories/{id}/exploited",
           exploit(ctx, f"A000_{n + 1}", {"day": day, "since": 1}).require(200))
         t("POST /advisories/{id}/withdrawal",
           withdraw(ctx, f"A001_{n + 1}", {"day": day}).require(200))
-        # d001 runs lib001, so accept it against A001_0 (never withdrawn/amended).
-        t("POST /acceptances",
-          accept(ctx, OPS, {"deployment_id": "d001", "advisory_id": "A001_0",
-                            "until": day + 30, "day": day}).require(201))
+        # An acceptance against an exposure an earlier plan already closed is correctly
+        # refused 409 not_exposed and would time only the error path. Pick a currently open
+        # row instead, refreshing it each pass because withdrawals close rows as we go.
+        open_rows = t("GET /exposures",
+                      ctx.get(OPS, "/exposures", params={"limit": 500}).require(200)
+                      ).body["exposures"]
+        if open_rows:
+            target = open_rows[0]
+            t("POST /acceptances",
+              accept(ctx, OPS, {"deployment_id": target["deployment_id"],
+                                "advisory_id": target["advisory_id"],
+                                "until": day + 30, "day": day}).require(201))
         t("POST /deployments/{id}/scans (late)",
           scan(ctx, "d002", ref("plain", packages[2], "1.0.0"), day=day - 14).require(200))
 
     t("GET /summary", ctx.get(OPS, "/summary").require(200))
-    t("GET /exposures", exposures(ctx, limit=500))
+    t("GET /exposures", ctx.get(OPS, "/exposures", params={"limit": 500}).require(200))
     t("GET /deployments/{id}?as_of",
       ctx.get(OPS, "/deployments/d001", params={"as_of": 179}).require(200))
-    t("GET /exposures?known", exposures(ctx, as_of=100, known=179))
+    t("GET /exposures?known",
+      ctx.get(OPS, "/exposures", params={"as_of": 100, "known": 179}).require(200))
     t("GET /summary?known", ctx.get(OPS, "/summary",
                                     params={"as_of": 100, "known": 179}).require(200))
     doc = t("GET /_test/export",

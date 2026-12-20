@@ -1,11 +1,23 @@
 # Verifier state
 
 ## Current task
-Stage 4, Work Item 1 — preparation only (no Stage 4 implementation, no Builder handoff). Lead's
-handoff (2026-12-20T14:31:57Z, continued 14:52:24Z) named starting revision
-`7e801659897f00d301d2e594fbead6e02a0e1652` on `main` (Lead notes recording the Stage 3 lock).
-Branch `verifier/stage-4-prep` was created from that revision; only `notes/` changed. Result
-repository `C:\df\dark-factory`; WSL `/mnt/c/df/dark-factory`.
+Stage 4, Work Item 3 — **baseline verdict** on Builder's committed Stage 4 revision
+`eee0c68e1772479dfeb7fcc651e26f56ead67d76` (branch `builder/stage-4`, parent `0f40508`).
+Lead's handoff arrived 2026-12-20T15:20Z. Branch `verifier/stage-4-verify` was created from
+`eee0c68`; this seat edits only `notes/`. Result repository `C:\df\dark-factory`; WSL
+`/mnt/c/df/dark-factory`. State at handoff: locked stage-1/2/3 byte-identical to their tags.
+
+### Work Item 3 progress
+- Repaired all Builder-flagged defects in this seat's own prepared artifacts: S4C004, S4C006,
+  S4C008, S4C018 in `notes/checks/stage4_checks.py`; `begun_at` replay clamp and acceptance
+  note 6 in `notes/checks/stage4_loss.py`. Resolved the amendment/withdrawal timing question
+  against `world_4.py`: those events are sent at the current day, so §3's strict rule holds;
+  no product change is implied. Another latent S4C018 defect (timing a dict instead of a `Resp`)
+  was also repaired.
+- Self-tests after repair PASS: `py_compile`, `--list` = 61, loss `self-test` 7.918 s.
+- Pending: commit repairs, build a fresh clean copy of the full revision, run the official
+  stage-4 checker once and my own checks twice, measure validation loss/latency, post verdict.
+
 
 ## Starting identity (verified)
 - HEAD at branch creation: `7e801659897f00d301d2e594fbead6e02a0e1652`.

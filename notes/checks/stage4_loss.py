@@ -61,8 +61,10 @@ Oracle model (by moment = (day, acceptance order)):
     ignores exposures accepted on the plan's day, both in the starting policy and in validation.
 
 Tractability bounds (recorded, and used identically by the policy and the validator):
-  * MAX_REPLAY_DAYS = 20: opened_day for a *read* is recomputed over the last 20 days only; for
-    a loss it is tracked incrementally (no replay).
+  * MAX_REPLAY_DAYS = None: opened_day for a *read* is replayed exactly over all moments
+    0..day (a 20-day window under-reported long-lived exposures and therefore their fix_by);
+    results are memoised per (day, seq_limit) for one accepted day. For a loss, opened_day
+    is tracked incrementally (no replay).
   * MAX_HOLDING_SCAN = 400 pairs per replay step: only the first 400 (deployment, advisory)
     holding pairs are considered.
   * MAX_CLOSING_BUDGET = 12 and at most 3 targets / 40 candidate pairs: the coordinated-set
@@ -95,9 +97,12 @@ Interpretative NOTES (deliberate simplifications, not dropped families):
       (a defensive trim keeps it within `slots`); the validator is unchanged from s3 apart from
       the accepted-risk rule-4 filter, so policy and validator still use the same bounded search.
    6. Acceptance events are chosen against an exposure approximated from initial packages and
-      deploys (preferring an exposure with no released closer). Because a candidate service's
-      earlier plans are not known at generation time, an acceptance could still be answered
-      409 not_exposed by a particular service; the oracle applies the acceptance regardless.
+      deploys (preferring an exposure with no released closer). Because earlier plans are not
+      known at generation time, a service may correctly answer 409 not_exposed when a plan
+      already closed that exposure. `play` records such a rejection in `skipped_acceptances`
+      and applies it to neither oracle, so the paired comparison stays identical on both
+      sides. The 201/409 semantics are checked directly by stage4_checks.py, not by this loss
+      generator.
 
 Self-test record: generation checked for all 24 kinds at sample size; a single medium-size
 Oracle simulation (amend-withdraw, 60 deployments / 60 days, with all Stage 4 families injected)
@@ -355,7 +360,7 @@ class Oracle(s3.Oracle):
     moment-aware reads; loss is computed forward from carried truth (stages 1-3 semantics).
     """
 
-    MAX_REPLAY_DAYS = 20       # opened_day of a *read* is replayed over this many days
+    MAX_REPLAY_DAYS = None     # None: replay opened_day of a read over all days 0..day, exactly
     MAX_HOLDING_SCAN = 400     # at most this many holding pairs examined per replay step
 
     def __init__(self, quarter: dict):
@@ -509,14 +514,29 @@ class Oracle(s3.Oracle):
         return max(vals) if vals else None
 
     def begun_at(self, day: int, seq_limit=_INF) -> dict:
-        """opened_day by replay, bounded to the last MAX_REPLAY_DAYS days (for reads)."""
+        """opened_day by exact replay of moments 0..day (late scans included).
+
+        An exposure can stay open far longer than any short replay window (fix_by reaches
+        180 days), so clamping the walk to the last 20 days reported a too-late opened_day
+        and a wrong fix_by for long-lived exposures. Replay from day 0 instead. Reads repeat
+        at the same accepted day inside an audit, so cache results per (day, seq_limit) and
+        drop the cache when the accepted day advances (new events can change earlier reads).
+        """
+        if getattr(self, "_begun_cache_day", None) != self.accepted:
+            self._begun_cache = {}
+            self._begun_cache_day = self.accepted
+        key = (day, seq_limit)
+        if key in self._begun_cache:
+            return dict(self._begun_cache[key])
+        first = 0 if self.MAX_REPLAY_DAYS is None else max(0, day - self.MAX_REPLAY_DAYS)
         began = {}
-        for t in range(max(0, day - self.MAX_REPLAY_DAYS), day + 1):
+        for t in range(first, day + 1):
             held = set(self.holding_at(t, seq_limit))
             for pair in [p for p in began if p not in held]:
                 del began[pair]
             for pair in held:
                 began.setdefault(pair, t)
+        self._begun_cache[key] = dict(began)
         return began
 
     # -- policy and validation: ignored accepted exposures on the plan day -----------------
@@ -917,6 +937,13 @@ def play(quarter: dict, base_url: str, *, audit: bool = True) -> dict:
                 who = row["who"]
                 body2 = {k: row[k] for k in ("deployment_id", "advisory_id", "until", "day")}
                 status, _, body = svc.post(who, "/acceptances", body2)
+                if (status == 409 and isinstance(body, dict)
+                        and body.get("error", {}).get("code") == "not_exposed"):
+                    # Note 6: the generated candidate can target an exposure that an earlier
+                    # plan already closed. A correct service refuses it with 409; skip it on
+                    # both sides so the paired loss comparison stays identical.
+                    entry["skipped_acceptances"] = entry.get("skipped_acceptances", 0) + 1
+                    continue
                 _expect(status, 201, f"day {d} acceptance", body)
                 live.accept(row, d); baseline.accept(row, d)
             status, body, _ = svc.post("ops", "/plans", {"day": d, "slots": events["slots"]})
