@@ -1,63 +1,65 @@
 # Verifier state
 
 ## Current task
-Stage 2, Work Item 3 — **baseline verdict: PASS** on the Builder's Stage 2 revision. Lead's
-handoff arrived at 2026-12-20T00:48:35Z naming Builder commit
-`c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8` (branch `builder/stage-2`, parent `2de61bd`).
+Stage 2, Work Item 5 — measure the Strategist's single candidate on the same validation cases.
+Lead's handoff arrived at 2026-12-20T02:02:45Z naming candidate commit
+`6cb24d7bc4aba72c661dce4bec18406663994104` (branch `strategist/stage-2`, parent `11644a7a4e7da241378b1d53e10235acdaed30e3`). This is candidate measurement, not a final verdict.
 
 ## Verified revision and branch
-Branch `verifier/stage-2-verify`, created from the Builder's commit. Code revision checked in
-a clean standalone clone: `0d14facdc1cb6ae2a1b44a91deb67c1a9a573000`. The final branch head
-(this state/usage commit) is named in the room verdict; `git diff --stat` of stage folders
-between the checked revision and the final head is empty, and `stage-1/` equals `stage-1-locked`
-at `20ececc4e6c89833e8900429114b8108131e9431`. The clean clone lives at
-`C:\df\work\verify-s2-final` (`/mnt/c/df/work/verify-s2-final` in WSL); raw output is under
-`C:\df\work`, never in the result repository.
+Candidate code `6cb24d7bc4aba72c661dce4bec18406663994104` (`stage-2/app.py` SHA256
+`758bc6a67b288fba7e053457ecfffa5a735274a120dfbea2168a8e44d1de7757`, verified inside the
+running container). Clean standalone clone `C:\df\work\verify-s2-candidate` at the exact SHA;
+notes committed on branch `verifier/stage-2-candidate` based on the candidate.
+`git diff --stat stage-1-locked 6cb24d7 -- stage-1` is empty (stage-1/ unchanged); the only
+stage-folder change from baseline head `6969223a00877e5a4e552cd3e45dce081316a323` is
+`stage-2/app.py`. No product source was edited by me.
 
-## Defects in my own tools — investigated and repaired
+## Prior baseline (unchanged)
+Baseline PASS on code `0d14facdc1cb6ae2a1b44a91deb67c1a9a573000` (builder `c93d37bb`,
+notes head `6969223`); baseline validation n=14 mean difference 4,381,295 below the Stage 2
+starting policy, SE 1,053,339.701, 0 regressions, slowest 0.187 s, verdict BETTER. Held-out
+was spent once at baseline and was not rerun.
+
+## Defects in my own tools — investigated and repaired (baseline item, retained for record)
 Each reported defect was tested against `C:\df\spec\stage-2.md`; all were genuine and repaired:
-- `Resp.fields()` returned a pruned projection, so S2C002/S2C008/S2C011/S2C012/S2C015/S2C017
-  could not read `packages`/`upgrades`; it now returns the full body after asserting fields.
-- S2C012 expected `1.1.0`, which is still inside `fixed=1.2.0`; the oldest closer is `1.2.0`.
+- `Resp.fields()` returned a pruned projection; it now returns the full body after asserting.
+- S2C012 expected `1.1.0`, still inside `fixed=1.2.0`; the oldest closer is `1.2.0`.
 - S2C010, S2C011, S2C033 and S2C035 scanned one deployment twice; a scan replaces everything
-  (§8). Each now reports both packages in one scan. S2C011/S2C035 were found by my own run 1
-  after the `fields()` fix unmasked them.
-- S2C013 yanked `"3.0"`, not a plain version; body validation precedes state (§4). Now uses
-  valid, unreleased `"3.0.0"` → 409 unknown_release.
-- S2C017 reset `d1` to all-day windows, matching its own comment; S2C019 starts plans at day 7
-  after freezes raise the highest accepted day to 6 (stale_time otherwise, §3).
-- `stage2_loss.py` now restricts yank candidates to versions released on or before the yank
-  day, and `_audit` paginates the ecosystem-filter query and compares the whole list.
+  (§8). Each now reports both packages in one scan.
+- S2C013 yanked `"3.0"`, not a plain version; body validation precedes state (§4).
+- S2C017 reset `d1` to all-day windows; S2C019 starts plans at day 7 after freezes.
+- `stage2_loss.py` restricts yank candidates to versions released on or before the yank day;
+  `_audit` paginates the ecosystem-filter query and compares the whole list.
+No new tool defect appeared during Work Item 5, so no repair was needed there.
 
-No product source was touched. After repair: `py_compile` clean, `--list` enumerates 28 checks,
-`stage2_loss.py self-test` PASS at full stated volume.
-
-## Evidence (all foreground, time-limited)
-- Official checker `s2-verifier-wi3-r2` (run_id `a78228ed756644ceb568e1a11bed4e93`):
-  `state=completed`, schema 2, revision `0d14fac...`, stage 1 8/8, stage 2 12/12, stage 3
-  overshoot probe FAIL (0 of 6 passed), `claimed_stage=2`, `overshoot=null`.
-- Own Stage 2 suite twice at `0d14fac...`: 28/28 PASS both runs, identical status sets.
-  Full volume (300 deployments / 20 teams / 100 packages / 300 releases / 180 days): slowest
-  0.087 s and 0.077 s; reset 0.010/0.015 s, import 0.105/0.090 s. SIGKILL restart replayed
-  yank/freeze idempotency. Grader-report check accepted the same-SHA completed report.
-- Stage 1 regression relevance: C001–C019 and C021 PASS, C020 SKIP (no --heavy).
-- Dashboard: six states at desktop 1280×800 and phone 390×844; required elements visible and
-  readable, no overflow, contrast ≥ 9.11, Tab/Enter reach and activate Open, no external loads.
-  Screenshots inspected under `C:\df\work\s2-out\ui-r2`; no concrete UI defect found.
-- Validation full volume, all 14 named kinds: 14/14 valid, 0 broken, 0 regressions; mean
-  difference 4,381,295 (candidate lower loss), SE 1,053,339.701, mean > 2×SE, mean without
-  best case 3,508,007.692, slowest request 0.187 s, verdict BETTER.
-  Raw: `C:\df\work\s2-out\loss-validation-full-n14.json`.
-- One post-freeze held-out run (aggregate only): 6/6 valid, 0 broken, 0 regressions; mean
-  difference 2,693,340.5, SE 806,878.425, mean without best 2,293,881.8, slowest 0.099 s,
-  verdict BETTER. Raw: `C:\df\work\s2-out\loss-heldout-full-n6.json`.
-- No response exceeded half the 1 s limit (0.5 s) at full volume; slowest 0.187 s. No
-  requirement line is broken, so no BLOCKED.
+## Evidence (Work Item 5, all foreground, time-limited)
+- Official checker `s2-cand-wi5-r1` (run_id `7b9f2ab4cce84b71b0957bb8f7481b4a`, clean clone,
+  WSL isolated): `state=completed`, schema 2, revision `6cb24d7...`, stage 1 8/8 PASS,
+  stage 2 12/12 PASS, stage 3 overshoot probe FAIL (0/6), `claimed_stage=2`, `overshoot=null`.
+  Raw: `C:\df\work\checks\s2-cand-wi5-r1`.
+- Own Stage 2 suite twice at `6cb24d7` (Docker image built from the clean clone; `--heavy`,
+  `--ui`, control-dir SIGKILL watcher, same-SHA completed grader report): 28/28 PASS both,
+  no SKIP, identical status sets; slowest aggregate request 0.081 s and 0.095 s. Raw:
+  `C:\df\work\s2-out\cand-own-r1.json`, `cand-own-r2.json`.
+- Paired candidate vs baseline on the SAME 14 full-size validation cases (seeds derived from
+  split `stage2-validation`, all 14 named kinds, drawn once): 14/14 valid, 0 broken,
+  0 regressions. Mean paired difference (baseline − candidate) **0.0**, SE **0.0**, every
+  by-kind mean 0.0, largest single quarter loss 1,457,196,294, mean without best case 0.0,
+  slowest response 0.18 s (below the 0.5 s half-limit). Verdict **NOT BETTER**: the candidate
+  is not better by more than two SE, and there is no measured gain to survive dropping the
+  best case. Raw: `C:\df\work\s2-out\loss-candidate-vs-baseline-n14.json`.
+- Baseline reference losses came from the completed baseline validation run
+  (`C:\df\work\s2-out\loss-validation-full-n14.json`) at the verified baseline code (git blob
+  `91a85900...`, equal at `0d14fac` and `11644a7`). Cases 0 and 1 were independently
+  re-measured this session against both services and matched exactly (99,602,819 and
+  551,878). The candidate container's `app.py` hash was confirmed to differ from baseline.
+  The spent held-out split was not used.
 
 ## Open items
-- Stage 2 remains open for the Strategist record; a final PASS cannot be issued until that
-  record is in the room.
+- Stage 2 remains open for the Strategist's final record. The measured result is NOT BETTER,
+  so under the agreed rule the baseline stays unless the Strategist finalizes otherwise.
+- A final PASS cannot be issued until the Strategist record is finalized and Lead requests it.
 
 ## Next action
-Baseline PASS posted tagging @azovbp/lead. Hold for a new Lead handoff; on wake-up re-read this
-file and `git log`. Do not restart Stage 2 verification on an unchanged SHA.
+Candidate measurement report posted tagging Lead and Strategist. Hold for the next Lead
+handoff; on wake-up re-read this file and `git log`. Do not rerun unchanged-SHA suites.

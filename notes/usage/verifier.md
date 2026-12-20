@@ -146,3 +146,28 @@
 - Verdict: baseline PASS, stage left open for the Strategist record. No `stage-1/` or
   `stage-2/` product source edited by me; stage-folder diff from Builder's commit empty.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 2, Work Item 5 — candidate measurement (one-candidate budget)
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: Lead handoff at 2026-12-20T02:02:45Z named candidate `6cb24d7bc4aba72c661dce4bec18406663994104`.
+  Standalone clean clone `C:\df\work\verify-s2-candidate`; verified `stage-1/` equals
+  `stage-1-locked` and the only stage change from baseline is `stage-2/app.py`. No product
+  source touched by me; no own-tool defect appeared, so no repair was needed.
+- Official checker `s2-cand-wi5-r1` (run_id `7b9f2ab4cce84b71b0957bb8f7481b4a`): completed,
+  schema 2, exact SHA, stage 1 8/8, stage 2 12/12, stage 3 probe FAIL (0/6), claimed stage 2.
+- Own suite twice (`cand-own-r1.json`, `cand-own-r2.json`): 28/28 PASS, no SKIP, identical;
+  slowest 0.081 / 0.095 s. Docker image built from the clean clone, `--heavy --ui`, SIGKILL
+  control-dir watcher, same-SHA completed grader report.
+- Paired measurement: 14 full-size validation cases (drawn once, all 14 kinds) played against
+  the candidate and compared to the recorded baseline service losses. 14/14 valid, 0 broken,
+  0 regressions; mean paired difference (baseline − candidate) 0.0, SE 0.0, all by-kind 0.0,
+  largest single loss 1,457,196,294, mean without best 0.0, slowest 0.18 s; verdict NOT BETTER.
+  Cases 0 and 1 re-measured at both services and matched the recorded baseline exactly;
+  candidate container `app.py` SHA256 verified `758bc6a6...` (not baseline). Raw:
+  `C:\df\work\s2-out\loss-candidate-vs-baseline-n14.json`. Held-out not used (spent at baseline).
+- Runner detail: candidate plays were run in parallel across five containers
+  (`df-s2-cand-svc*`), one full quarter per worker, because a single full-size play takes
+  ~141 s over Windows loopback; raw worker outputs are `C:\df\work\s2-out\cand-wi5-worker*.json`.
+- Cleanup: own containers and processes started for this item were stopped and removed.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
