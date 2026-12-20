@@ -419,3 +419,19 @@
   baseline; mean gain 918,562,037, SE 81,384,003, no regressions. Held-out unrun. Raw `loss\`.
 - Containers started for this item were all removed. Token counts, wall-clock time and spend are
   not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 5 — final verdict on the integrated revision
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: Lead named integrated revision `f6678ab533b92d17729b813425cf1675cf6cc4f7`. Created
+  branch `verifier/stage-4-final` from that SHA (no product edits). Confirmed empty product diff
+  vs `30be349`, locked-folder tree ids equal to their tags, exactly four stage-4 files, no
+  stage-5 path, Strategist record `31b7e89` present (NO CANDIDATE).
+- Tool review: `stage3_loss._add_bundles` already carries the `referenced`-set repair in the
+  committed scorer, so the strategist's carried tune-seed tool note is stale; `stage4_loss.py
+  self-test` PASS. No check/scorer repair needed before the freeze.
+- Plan: freeze a notes-only commit, run the official checker once from a clean clone at the
+  frozen SHA, then run the single post-freeze held-out split ONCE (24 full-size cases, one per
+  kind, per-case JSON for resume honesty), aggregate paired numbers and latency, commit the
+  final notes record, and post the verdict tagging `@azovbp/lead`.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
