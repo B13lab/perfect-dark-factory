@@ -13,8 +13,8 @@ Stage 2 (prep handoff next). Stage 1 is locked.
 
 ## Open - Stage 2
 - Read `stage-2.md` in full (done after Stage 1 lock).
-- Verifier Stage 2 prep: extend requirements registry and checks, grader/dashboard verification contract.
-- Then Builder copies `stage-1/` to `stage-2/` and extends it; Verifier baseline verdict; Strategist record (Stage 2 budget: at most one candidate); Verifier final verdict; lead lock `stage-2-locked`.
+- Verifier Stage 2 prep done at `a6d90c1529b283aaf63529ff90087a5f2f78c352`: `notes/requirements-stage2.md` (S2-001..S2-053), `notes/checks/stage2_checks.py` (28 checks incl. Playwright dashboard), `notes/checks/stage2_loss.py` (self-test PASS), `notes/stage-2-contract.md`; merged fast-forward into main. (Verifier room post again did not appear in Lead brief due the 10-message inbox cap; state/commit confirms prep done.)
+- Builder to copy `stage-1/` to `stage-2/` and extend it; then Verifier baseline verdict; Strategist record (Stage 2 budget: at most one candidate); Verifier final verdict; lead lock `stage-2-locked`.
 
 ## Decisions
 - Stages strictly in order; open the next stage specification only after previous stage is locked on main.
