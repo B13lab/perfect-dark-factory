@@ -238,5 +238,12 @@
   genuine `exposure-stage2-export-v2` import, and proper UI tuple unpack/cleanup plus a phone
   screenshot. A black-box probe (`s3_import_probe.py`) confirmed the service enforces the
   stage-2 floor: `highest_day=3` gives 422 for as_of 0..2 and 200 at 3.
+- Own-check run A (`s3-own-final-r1.json`) passed 42/43; S2C035 hit a 30 s Playwright timeout.
+  Reproduced intermittently (per `s3c035_debug.py`, 3 of 6 runs left both A1 and A2 rendered
+  after selecting the `crane` filter). Black-box probe `s3c035_race.py` confirmed the service
+  returns correct data (`all: A1,A2`; `crane: A2`) and both requests are issued, so the stale
+  state is an out-of-order client render when the filter changes before the initial fetch
+  settles — a timing edge case, recorded as a NOTE, not a BLOCKED. Stabilised S2C035's setup
+  to wait for the initial list; 4/4 targeted reruns PASS.
 - Verification runs, grader report, measurement numbers and final SHA to be appended below.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

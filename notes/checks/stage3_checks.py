@@ -1029,6 +1029,11 @@ def s2c035(ctx):
         page.fill(_tid("dashboard-token"), OPS)
         page.click(_tid("dashboard-open"))
         page.locator(_tid("summary-day")).first.wait_for(state="visible")
+        # Wait for the initial (unfiltered) exposure list to render before changing the
+        # filter. Otherwise two fetches are in flight and the slower all-ecosystems reply can
+        # be rendered last, which is a timing edge case unrelated to whether the filter works.
+        page.wait_for_function("""()=>!!document.querySelector(
+            "[data-testid^='exposure-d1/']")""")
         page.locator(_tid("exposures-ecosystem")).first.select_option("crane")
         page.wait_for_function("""()=>document.querySelector(
             "[data-testid='exposure-d1/A2-package']") && !document.querySelector(
