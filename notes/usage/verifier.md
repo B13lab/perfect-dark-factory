@@ -270,3 +270,32 @@
   `git diff --stat 04f9c184... HEAD -- stage-1 stage-2 stage-3 stage-4` empty, locked folders
   unchanged. Existing checker acceptance at `5fa01ad` and 43/43 own checks referenced, not rerun.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 3, Work Item 3 — fresh baseline verdict on the latency fix (2026-12-20)
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Session restored; Lead's fresh handoff at
+  10:07:45Z named Builder revision `30f6f13133d96530afd39e5d6f3fc884bd51a9e4`. Branch
+  `verifier/stage-3-baseline2` from that revision; no `stage-1/`, `stage-2/` or `stage-3/`
+  product source touched, and no `notes/checks/` defect found (registries and contract
+  byte-identical to parent `8245fbfe`).
+- Identity: HEAD `30f6f13...`; empty diff vs that SHA for stage-1..4; empty diff vs locked
+  `20ececc4`/`2a3213a1` for stage-1/ and stage-2/.
+- Official checker RUN_ID `s3-vbl2`: completed, schema 2, exact revision, stages 1/2/3 pass,
+  stage 4 overshoot fail, claimed stage 3. Own checks twice with `--heavy --ui`,
+  SIGKILL control-dir watcher and a locked stage-2 previous service: 43/43 PASS both runs,
+  identical status sets, no SKIP; slowest full-volume 0.144/0.152 s and 0.167/0.238 s;
+  desktop+phone screenshots inspected in all four states. No tool/scorer repair needed.
+- Full-volume strict 1 s single-client timing on a fresh limited container: case 14
+  `/plans` 0.173 s (was 1.622 s/timeout), case 12 `/releases` 0.156 s (was 2.586 s),
+  case 9 `/deployments?as_of` sweep read paths <= 0.0845 s (was 1.408 s); no broken cases
+  or failed calls. as_of sweep and 50-thread burst on a full-volume export: max 0.2958 s,
+  concurrent plan 0.2726 s, nothing over 0.5 s.
+- All 17 named full-size validation kinds rerun fresh (5 solo strict + 12 in three 4-way
+  parallel batches); 17/17 valid, 0 broken, 0 regressions, every by-kind difference equal
+  to the earlier recorded value; mean 905,577,505.765, SE 111,808,996.927, mean without
+  best 866,918,263.625, largest loss 3,492,801,140, slowest normal 0.423 s. Held-out UNRUN.
+- Verdict: baseline PASS; previous per-request-timeout BLOCKED cleared. Only verifier notes
+  committed on `verifier/stage-3-baseline2`; stage stays open for the Strategist record.
+- Cleanup: all containers started for this item (`v3b2-s3`, `v3b2-s2`, `v3b2-timing`,
+  `v3b2-p0..p3`) removed; the background control-dir watcher exited on its own deadline.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
