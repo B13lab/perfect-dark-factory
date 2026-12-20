@@ -42,3 +42,15 @@
   on shipped checks). No external services used; no spend beyond model use.
 
 - Stage 4 Work Item 2 (2026-12-20): model muse-ember-1.1 (opencode-go). One long session: read Stage 4 registry/contract/checks/scorer and the locked Stage 3 service, implemented stage-4/ (moment replay, amendments/withdrawals, late exploits/scans, known reads, acceptances, v4 export/import), debugged a planner rule-4 miss on the official sample, ran own checks in Docker, heavy full-volume check, SIGKILL restart test, loss self-test and tune plays, and official checker stage 4 runs. No external services used; no spend beyond model use. Held-out not run.
+- Stage 4 Work Item 2 revision, latency fix (2026-12-20): model
+  muse-ember-1.1 (opencode-go). One session: diagnosed the late-period
+  POST /plans cost as full moment-replay per plan, optimized
+  stage-4/app.py only (opened_day fingerprint cache across requests,
+  shared per-package scan versions and per-advisory revision segments
+  within a replay, no-change moment skipping, advisory-state and
+  known-limit caches, summary state reuse), and verified with the
+  official checker (stages 1-4 PASS), repaired own checks (58 PASS /
+  0 FAIL / 1 SKIP), and loss-identical full-volume plays of validation
+  cases 8/9/17/19/20 with plans_max 0.35/0.339/0.188/0.15/0.167 s.
+  Raw logs under C:\df\work\s4-lat\. Held-out not run. No external
+  services used; no spend beyond model use.
