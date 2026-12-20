@@ -26,10 +26,18 @@ State model:
   history log, so `as_of` reads reconstruct the fleet at the end of a day.
   After a stage-1/stage-2 import the log is seeded from the document and
   `as_of` may not precede the highest day it records.
+- Requests are served under a read/write lock: reads share it, mutations
+  take it exclusively (with their SQLite transaction), and sending the
+  response happens after the lock is released. Cyclic GC is disabled
+  while serving (a collection over the full live state would pause
+  ordinary requests); reference counting frees the acyclic state, and
+  whole-state replaces (reset/import) collect explicitly.
 """
 from __future__ import annotations
 
 import bisect
+import contextlib
+import gc
 import hashlib
 import json
 import os
@@ -40,6 +48,79 @@ import threading
 import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class RWLock:
+    """Writer-preferring read/write lock.
+
+    `with lock:` takes the write lock (the historical behaviour for
+    mutating work); `with lock.read():` takes the shared read lock, so
+    concurrent reads do not queue behind each other. The write lock is
+    re-entrant for the holding thread.
+    """
+
+    def __init__(self):
+        self._cond = threading.Condition()
+        self._readers = 0
+        self._waiting_writers = 0
+        self._writer_thread = None
+        self._write_depth = 0
+
+    def acquire_write(self):
+        me = threading.get_ident()
+        with self._cond:
+            if self._writer_thread == me:
+                self._write_depth += 1
+                return
+            self._waiting_writers += 1
+            try:
+                while self._writer_thread is not None or self._readers > 0:
+                    self._cond.wait()
+            finally:
+                self._waiting_writers -= 1
+            self._writer_thread = me
+            self._write_depth = 1
+
+    def release_write(self):
+        with self._cond:
+            self._write_depth -= 1
+            if self._write_depth <= 0:
+                self._writer_thread = None
+                self._cond.notify_all()
+
+    def acquire_read(self):
+        me = threading.get_ident()
+        with self._cond:
+            while self._writer_thread is not None:
+                if self._writer_thread == me:
+                    break
+                self._cond.wait()
+            while self._writer_thread is None and self._waiting_writers > 0:
+                self._cond.wait()
+            self._readers += 1
+
+    def release_read(self):
+        with self._cond:
+            self._readers -= 1
+            if self._readers <= 0:
+                self._readers = 0
+                self._cond.notify_all()
+
+    def __enter__(self):
+        self.acquire_write()
+        return self
+
+    def __exit__(self, *exc):
+        self.release_write()
+        return False
+
+    @contextlib.contextmanager
+    def read(self):
+        self.acquire_read()
+        try:
+            yield
+        finally:
+            self.release_read()
 
 _NUM = r"(?:0|[1-9][0-9]{0,8})"
 PLAIN_RE = re.compile(rf"({_NUM})\.({_NUM})\.({_NUM})\Z")
@@ -624,7 +705,7 @@ CREATE TABLE IF NOT EXISTS exposure_history(seq INTEGER PRIMARY KEY AUTOINCREMEN
 
 class Store:
     def __init__(self, db_path):
-        self.lock = threading.RLock()
+        self.lock = RWLock()
         self.db_path = db_path
         parent = os.path.dirname(db_path)
         if parent:
@@ -679,6 +760,24 @@ class Store:
             {"deployment_id": h["deployment_id"], "day": h["day"],
              "packages": [dict(pk) for pk in h["packages"]]} for h in p.get("scan_history", [])]
         self.exposure_history = [dict(h) for h in p.get("exposure_history", [])]
+        self._exp_at_cache = {}
+        # Per-deployment indexes into the append-only logs above, so an
+        # `as_of` read bisects one deployment's entries instead of scanning
+        # the whole log. Entries stay in log order (days are non-decreasing
+        # in log order for every log this service itself produces).
+        self.scan_by_dep = {}
+        self.scan_days_by_dep = {}
+        for h in self.scan_history:
+            did = h["deployment_id"]
+            self.scan_by_dep.setdefault(did, []).append((h["day"], h["packages"]))
+            self.scan_days_by_dep.setdefault(did, []).append(h["day"])
+        self.changes_by_dep = {}
+        self.changes_days_by_dep = {}
+        for ch in self.changes:
+            did = ch["deployment_id"]
+            self.changes_by_dep.setdefault(did, []).append(
+                (ch["day"], ch["criticality"], ch["windows"]))
+            self.changes_days_by_dep.setdefault(did, []).append(ch["day"])
         self.yanks = {}
         for y in p.get("yanks", []):
             okey = parse_version(y["ecosystem"], y["version"])
@@ -860,6 +959,11 @@ class Store:
         if not self.ops_token:
             self.ops_token = None
         self._rebuild_token_map()
+        # Serving runs with cyclic GC disabled (see main): reference
+        # counting frees acyclic state, and a whole-state replace is the
+        # one moment to reclaim any cycles the previous state left behind.
+        # Reset/import have a 10 s budget, so the pause belongs here.
+        gc.collect()
 
     def export_payload(self):
         return {
@@ -934,6 +1038,8 @@ class Store:
         self.conn.execute("INSERT INTO scan_history(deployment_id,day,packages) VALUES(?,?,?)",
                           (did, day, json.dumps(listing)))
         self.scan_history.append({"deployment_id": did, "day": day, "packages": listing})
+        self.scan_by_dep.setdefault(did, []).append((day, listing))
+        self.scan_days_by_dep.setdefault(did, []).append(day)
 
     def _record_exposure(self, did, aid, day, action, row):
         self.conn.execute(
@@ -1018,42 +1124,45 @@ class Store:
     # ---------- history (as_of) ----------
     def settings_at(self, did, day):
         """(criticality, windows) in force at end of `day`."""
-        found = None
-        for ch in self.changes:
-            if ch["deployment_id"] == did and ch["day"] <= day:
-                found = ch
-        if found is None:
-            dep = self.deployments[did]
-            return dep["criticality"], list(dep["windows"])
-        return found["criticality"], list(found["windows"])
+        days = self.changes_days_by_dep.get(did)
+        if days:
+            i = bisect.bisect_right(days, day) - 1
+            if i >= 0:
+                _d, crit, windows = self.changes_by_dep[did][i]
+                return crit, list(windows)
+        dep = self.deployments[did]
+        return dep["criticality"], list(dep["windows"])
 
     def packages_at(self, did, day):
         """(packages_dict, last_scan_day) from the latest scan at most `day`."""
-        found = None
-        for h in self.scan_history:
-            if h["deployment_id"] == did and h["day"] <= day:
-                found = h
-        if found is None:
+        days = self.scan_days_by_dep.get(did)
+        if not days:
             return {}, None
-        return {(pk["ecosystem"], pk["package"]): pk["version"] for pk in found["packages"]}, found["day"]
+        i = bisect.bisect_right(days, day) - 1
+        if i < 0:
+            return {}, None
+        found_day, listing = self.scan_by_dep[did][i]
+        return {(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}, found_day
 
     def packages_at_map(self, day):
-        """{did: {pkgkey: version}} from the latest scan at most `day` per deployment,
-        in one pass over the scan log."""
+        """{did: {pkgkey: version}} from the latest scan at most `day` per deployment."""
         out = {}
-        for h in self.scan_history:
-            if h["day"] <= day:
-                out[h["deployment_id"]] = {(pk["ecosystem"], pk["package"]): pk["version"]
-                                            for pk in h["packages"]}
-            else:
-                # Scan days are non-decreasing per deployment but interleaved
-                # across deployments, so later entries may still qualify.
-                continue
+        for did, days in self.scan_days_by_dep.items():
+            i = bisect.bisect_right(days, day) - 1
+            if i >= 0:
+                _d, listing = self.scan_by_dep[did][i]
+                out[did] = {(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}
         return out
 
     def exposures_at(self, day):
         """{(did, aid): row} open at end of `day`, replaying the history log.
-        History days are non-decreasing in log order, so stop at `day`."""
+        History days are non-decreasing in log order, so stop at `day`.
+        Results are cached per day and keyed by the history length (the log
+        is append-only between whole-state replaces, which rebuild the
+        cache); callers must not mutate the returned rows."""
+        hit = self._exp_at_cache.get(day)
+        if hit is not None and hit[0] == len(self.exposure_history):
+            return hit[1]
         out = {}
         for h in self.exposure_history:
             if h["day"] > day:
@@ -1065,6 +1174,9 @@ class Store:
                 out[key] = {"ecosystem": h["ecosystem"], "package": h["package"],
                             "version": h["version"], "opened_day": h["opened_day"],
                             "fix_by": h["fix_by"]}
+        if len(self._exp_at_cache) > 256:
+            self._exp_at_cache.clear()
+        self._exp_at_cache[day] = (len(self.exposure_history), out)
         return out
 
     def deployment_record_at(self, did, day):
@@ -1256,6 +1368,17 @@ class Store:
 
         plan = []
         plan_by_dep = {}
+        # planned_map[did][pkgkey] = (version_text, order_key), maintained
+        # incrementally by add_upgrades; dep_epoch[did] counts that
+        # deployment's added upgrades and keys the caches below, which is
+        # sound because single_ok/find_set results for a deployment depend
+        # on the plan only through that deployment's own planned upgrades
+        # (and, for find_set, the global slots used).
+        planned_map = {}
+        dep_epoch = {}
+        single_cache = {}
+        find_neg = set()
+        by_net_cache = {}
         done = set()
         used_targets = set()
         state = {"slots_used": 0, "dfs_budget": 900}
@@ -1265,14 +1388,17 @@ class Store:
                     "package": pkgkey[1], "version": text}
 
         def added_cost(upgrades):
-            seen = set(used_targets)
+            # Same accounting as before, without copying used_targets (a
+            # plan-sized set) on every call: only duplicates within this
+            # list need a local set.
+            seen = set()
             cost = 0
             for u in upgrades:
                 if u["ecosystem"] == "plain":
                     cost += 1
                 else:
                     t = (u["ecosystem"], u["package"], parse_version(u["ecosystem"], u["version"]))
-                    if t not in seen:
+                    if t not in used_targets and t not in seen:
                         seen.add(t)
                         cost += 1
             return cost
@@ -1280,15 +1406,31 @@ class Store:
         def fits(upgrades):
             return state["slots_used"] + added_cost(upgrades) <= slots
 
+        def single_fits(cand):
+            if cand["ecosystem"] == "plain":
+                return state["slots_used"] + 1 <= slots
+            t = (cand["ecosystem"], cand["package"],
+                 parse_version(cand["ecosystem"], cand["version"]))
+            return t in used_targets or state["slots_used"] + 1 <= slots
+
         def add_upgrades(upgrades):
             for u in upgrades:
-                state["slots_used"] += added_cost([u])
-                if u["ecosystem"] != "plain":
-                    used_targets.add((u["ecosystem"], u["package"],
-                                      parse_version(u["ecosystem"], u["version"])))
+                did = u["deployment_id"]
+                pkgkey = (u["ecosystem"], u["package"])
+                okey = parse_version(u["ecosystem"], u["version"])
+                if u["ecosystem"] == "plain":
+                    state["slots_used"] += 1
+                else:
+                    t = (u["ecosystem"], u["package"], okey)
+                    if t not in used_targets:
+                        state["slots_used"] += 1
+                        used_targets.add(t)
                 plan.append(u)
-                plan_by_dep.setdefault(u["deployment_id"], []).append(u)
-                done.add((u["deployment_id"], (u["ecosystem"], u["package"])))
+                plan_by_dep.setdefault(did, []).append(u)
+                planned_map.setdefault(did, {})[pkgkey] = (u["version"], okey)
+                dep_epoch[did] = dep_epoch.get(did, 0) + 1
+                single_cache[did] = {}
+                done.add((did, pkgkey))
 
         requirers_cache = {}
 
@@ -1303,47 +1445,100 @@ class Store:
             return requirers_cache[did]
 
         def single_ok(did, cand):
-            """Rule 3 for plan_by_dep[did] + [cand], checking only moved packages
-            and packages whose running version requires a moved package."""
-            dep = self.deployments[did]
-            planned = {(u["ecosystem"], u["package"]): u["version"]
-                       for u in plan_by_dep.get(did, ())}
+            """Rule 3 for the current plan of `did` plus [cand].
+
+            Every upgrade already in the plan was admitted only when all
+            requirements involving a moved package held, and planned
+            versions never change afterwards, so those requirements still
+            hold. Adding `cand` can therefore only break (a) cand's own
+            requirements and (b) requirements on cand's package held by a
+            package running its running or planned version; checking
+            exactly those is equivalent to the full check. Results are
+            cached per deployment and the deployment's cache is dropped
+            whenever its plan changes.
+            """
             cand_pk = (cand["ecosystem"], cand["package"])
-            moved = set(planned) | {cand_pk}
-
-            def after_ver(pk):
-                if pk == cand_pk:
-                    return cand["version"]
-                if pk in planned:
-                    return planned[pk]
-                return dep["packages"].get(pk)
-
-            rev = requirers_of(did)
-            holders = set(moved)
-            for tgt in moved:
-                holders.update(rev.get(tgt, ()))
-            for holder in holders:
-                hver = after_ver(holder)
-                for tgt, lo, hi in self.needs_for(holder, hver):
-                    if holder in moved or tgt in moved:
-                        there = after_ver(tgt)
-                        if there is None:
-                            return False
-                        tk = parse_version(tgt[0], there)
-                        if not ((lo is None or tk >= lo) and (hi is None or tk < hi)):
-                            return False
-            return True
+            cache = single_cache.setdefault(did, {})
+            ckey = (cand_pk, cand["version"])
+            hit = cache.get(ckey)
+            if hit is not None:
+                return hit
+            dep = self.deployments[did]
+            running = dep["packages"]
+            planned = planned_map.get(did, {})
+            cand_okey = parse_version(cand["ecosystem"], cand["version"])
+            result = True
+            # (a) The candidate's own requirements, against the versions
+            # that would run alongside it.
+            for tgt, lo, hi in self.needs_for(cand_pk, cand["version"]):
+                entry = planned.get(tgt)
+                if entry is not None:
+                    tk = entry[1]
+                elif tgt == cand_pk:
+                    tk = cand_okey
+                else:
+                    there = running.get(tgt)
+                    if there is None:
+                        result = False
+                        break
+                    tk = parse_version(tgt[0], there)
+                if not ((lo is None or tk >= lo) and (hi is None or tk < hi)):
+                    result = False
+                    break
+            if result:
+                # (b) Requirements on the candidate's package: holders are
+                # packages whose running version requires it, plus every
+                # planned package (whose planned version may require it
+                # even when its running version did not).
+                rev = requirers_of(did)
+                holders = set(rev.get(cand_pk, ()))
+                holders.update(planned)
+                for holder in holders:
+                    if holder == cand_pk:
+                        continue
+                    entry = planned.get(holder)
+                    hver = entry[0] if entry is not None else running.get(holder)
+                    if hver is None:
+                        continue
+                    for tgt, lo, hi in self.needs_for(holder, hver):
+                        if tgt == cand_pk and not (
+                                (lo is None or cand_okey >= lo)
+                                and (hi is None or cand_okey < hi)):
+                            result = False
+                            break
+                    if not result:
+                        break
+            cache[ckey] = result
+            return result
 
         def closed_by_plan(did, aid):
+            planned = planned_map.get(did)
+            if not planned:
+                return False
             exp = self.exposures[(did, aid)]
-            pkgkey = (exp["ecosystem"], exp["package"])
-            for u in plan_by_dep.get(did, ()):
-                if (u["ecosystem"], u["package"]) == pkgkey:
-                    return not inside_parsed(parse_version(pkgkey[0], u["version"]),
-                                             self.advisories[aid]["ranges_parsed"])
-            return False
+            entry = planned.get((exp["ecosystem"], exp["package"]))
+            if entry is None:
+                return False
+            return not inside_parsed(entry[1], self.advisories[aid]["ranges_parsed"])
 
         def find_set(did, aid, allow_dfs=True):
+            # The ranked walk re-asks about every still-open exposure after
+            # each addition. A negative answer is determined by this
+            # deployment's planned upgrades and the resources left: within
+            # one plan the slots used and the DFS budget only ever grow and
+            # shrink respectively, and this deployment's plan is unchanged
+            # while its epoch is, so a negative answer under the same epoch
+            # stays negative however other deployments' upgrades moved the
+            # global counters in between.
+            key = (did, aid, allow_dfs, dep_epoch.get(did, 0))
+            if key in find_neg:
+                return None
+            found = find_set_uncached(did, aid, allow_dfs)
+            if found is None:
+                find_neg.add(key)
+            return found
+
+        def find_set_uncached(did, aid, allow_dfs=True):
             exp = self.exposures[(did, aid)]
             eco, pkg = exp["ecosystem"], exp["package"]
             pkgkey = (eco, pkg)
@@ -1357,10 +1552,14 @@ class Store:
                 fixed[(u["ecosystem"], u["package"])] = u
             fixed_upgrades = list(fixed.values())
             dep = self.deployments[did]
-            by_net = sorted(clos, key=lambda ot: (-group_net.get((did, pkgkey, ot[0]), 0), ot[0]))
+            bkey = (did, aid)
+            by_net = by_net_cache.get(bkey)
+            if by_net is None:
+                by_net = sorted(clos, key=lambda ot: (-group_net.get((did, pkgkey, ot[0]), 0), ot[0]))
+                by_net_cache[bkey] = by_net
             for okey, text in by_net:
                 cand = make_upgrade(did, pkgkey, text)
-                if fits([cand]) and single_ok(did, cand):
+                if single_fits(cand) and single_ok(did, cand):
                     return [cand]
             if not allow_dfs:
                 return None
@@ -1431,7 +1630,7 @@ class Store:
                     if net <= 0:
                         break
                     cand = make_upgrade(did, pkgkey, text)
-                    if not fits([cand]):
+                    if not single_fits(cand):
                         continue
                     if not single_ok(did, cand):
                         continue
@@ -1850,6 +2049,9 @@ def make_x_change(did):
                         (did, day, dep["criticality"], json.dumps(dep["windows"])))
         st.changes.append({"deployment_id": did, "day": day,
                            "criticality": dep["criticality"], "windows": list(dep["windows"])})
+        st.changes_by_dep.setdefault(did, []).append(
+            (day, dep["criticality"], list(dep["windows"])))
+        st.changes_days_by_dep.setdefault(did, []).append(day)
         st._set_highest(day)
         return 200, {"deployment": st.deployment_record(did)}
     return x_change
@@ -2019,14 +2221,13 @@ def get_exposures(ctx):
     rows.sort(key=lambda r: (r[0], r[1]))
     page = rows[:limit]
     via_cache = {}
-    hist_packages = st.packages_at_map(as_of) if as_of is not None else None
     out_rows = []
     for did, aid, exp in page:
         if did not in via_cache:
             if as_of is None:
                 packages = st.deployments[did]["packages"]
             else:
-                packages = hist_packages.get(did, {})
+                packages = st.packages_at(did, as_of)[0]
             via_cache[did] = st.via_map(packages)
         pkgkey = (exp["ecosystem"], exp["package"])
         out_rows.append(st.exposure_row(did, aid, exp,
@@ -2399,8 +2600,12 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        with store.lock:
-            mutating = method == "POST"
+        mutating = method == "POST"
+        # Mutations take the write lock (and the SQLite transaction with
+        # it); reads take the shared read lock so concurrent reads do not
+        # queue behind each other. No code path takes the read lock while
+        # holding the write lock or vice versa.
+        with store.lock if mutating else store.lock.read():
             if mutating:
                 store.conn.execute("BEGIN IMMEDIATE")
             try:
@@ -2426,7 +2631,9 @@ class Handler(BaseHTTPRequestHandler):
                             pass
                         store._reload_quietly()
                         status, obj = err(500, "internal_error", "internal error")
-            self._send(status, obj)
+        # The response is fully built; sending it can block on a slow
+        # client and must not hold the lock against other requests.
+        self._send(status, obj)
 
     def _send(self, status, obj):
         if obj is None or status == 204:
@@ -2462,6 +2669,16 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
+    # The live state holds on the order of a million small containers, so a
+    # generational collection pauses ordinary requests for a noticeable
+    # fraction of a second. The service's data is acyclic and freed by
+    # reference counting; cyclic garbage is reclaimed on whole-state
+    # replace (reset/import, 10 s budget) instead.
+    gc.disable()
+    # Finer thread switching so short requests are not stuck behind a
+    # long-running one (e.g. a plan) for a whole default 5 ms slice times
+    # the number of runnable handler threads under a concurrent burst.
+    sys.setswitchinterval(0.001)
     port = int(os.environ.get("PORT", "8080"))
     base_dir = os.path.dirname(os.path.abspath(__file__))
     db_path = os.path.join(os.environ.get("DATA_DIR", os.path.join(base_dir, "data")), "state.db")

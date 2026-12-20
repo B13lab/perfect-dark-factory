@@ -1,5 +1,18 @@
 # Builder usage log
 
+- Stage 3 Work Item 2 latency revision (2026-12-20): model
+  muse-ember-1.1 (opencode-go). One long session: reproduced the
+  verifier's slow endpoints on a fresh 2-CPU container (case 14
+  `/plans` 1.84 s), profiled the planner in-process (196k repeated
+  `single_ok` calls on the slow days), optimized `stage-3/app.py` only
+  (planner caching/minimal checks, per-deployment `as_of` indexes,
+  read/write lock, GC tuning), and verified with the official checker
+  (stages 1-3 PASS, stage 4 probe FAIL), strict 1 s-limit full plays of
+  case 14 (slowest 0.213 s), live plays of cases 9/12, an `as_of` sweep
+  and a 50-thread concurrent burst on loaded state (all ≤ 0.298 s), and
+  loss-identical in-process plays of cases 9/12/14. Raw logs under
+  `C:\df\work\bldlat\`. No external services used; no spend beyond
+  model use.
 - Stage 3 Work Item 2 (2026-12-20): model muse-ember-1.1 (opencode-go).
   One long session: read the Stage 3 registry/contract/checks/scorer,
   implemented the Stage 3 service in `stage-3/` (release `requires`, `via`,
