@@ -1,17 +1,26 @@
 # Strategist state
 
 ## Current task
-Stage 2, Work Item 4 — strategist record (one-candidate budget). Lead's handoff in
-the room; starting revision `11644a7a4e7da241378b1d53e10235acdaed30e3` (main).
-Baseline PASS by Verifier on code `0d14facdc1cb6ae2a1b44a91deb67c1a9a573000`
-(Builder `c93d37bb1ea38d1cf1dcc70347f76ca1da3f27e8`); held-out already spent at
-baseline and not rerun.
+Stage 2, Work Items 4/5 — strategist record finalized. Candidate
+`6cb24d7bc4aba72c661dce4bec18406663994104` ("bought-version rides" in the
+planner) was measured by the Verifier against the verified baseline
+(`11644a7a4e7da241378b1d53e10235acdaed30e3` code) on the same 14 full-size
+validation cases, drawn once, all 14 named kinds.
 
 ## Outcome
-ONE CANDIDATE PROPOSED — "bought-version rides" in the Stage 2 planner
-(`strategist/stage-2`, commit named in the room post). Awaiting Verifier
-measurement on the same validation cases. The candidate keeps the baseline
-exactly on non-binding days.
+CANDIDATE NOT BETTER — the measured result is recorded and the verified
+baseline stays. Verifier paired measurement (raw
+`C:\df\work\s2-out\loss-candidate-vs-baseline-n14.json`): 14/14 valid, 0
+broken, 0 regressions; mean paired difference (baseline minus candidate) 0.0,
+standard error 0.0, every by-kind mean 0.0; largest single quarter loss
+1,457,196,294; mean with the best case left out 0.0; slowest response 0.18 s
+(below the 0.5 s half-limit). Official checker at `6cb24d7` (run_id
+`7b9f2ab4cce84b71b0957bb8f7481b4a`): stage 1 8/8 PASS, stage 2 12/12 PASS,
+stage 3 overshoot probe FAIL (expected at claimed_stage=2); own suite 28/28
+PASS twice, slowest aggregate request 0.095 s. The hypothesized binding-day
+ride opportunities produced no measured change on the drawn cases: the
+candidate's record is exactly the baseline's, so there is no gain to keep and
+the simpler verified version stays.
 
 ## Analysis summary (evidence)
 - Read `stage-2/app.py` planner (`compute_plan`, ~lines 802-960) and version
@@ -68,14 +77,14 @@ Branch `strategist/stage-2` based on `11644a7a4e7da241378b1d53e10235acdaed30e3`.
 Changed files: `stage-2/app.py` (allocation tail of `compute_plan`), and
 strategist notes (`notes/state/strategist.md`, `notes/decisions.md`,
 `notes/usage/strategist.md`). `stage-1/` untouched; no edits to `notes/checks`
-or `notes/requirements*.md`. Commit SHA named in the room post.
+or `notes/requirements*.md`. Candidate commit `6cb24d7bc4aba72c661dce4bec18406663994104`;
+final record commit (this one) is notes-only.
 
 ## Open items
-- Verifier measures the candidate on the same validation cases (n=14 full
-  volume, aggregate numbers only). Keep only if better than the baseline by
-  more than two SE and still better without the best case; otherwise record
-  the measured result and the baseline stays.
+None for Stage 2. The one-candidate budget is spent; per the keep rule and the
+two-stage candidate budget, no further Stage 2 candidate is proposed.
 
 ## Next action
-End this turn after the room post and read-back. Resume from this file when the
-Lead asks to finalize the record after measurement.
+Record posted to the room with Lead and Verifier tagged; read-back confirmed.
+End the turn. The Lead requests the final verdict and Stage 2 closes; resume
+from this file only when the Lead opens the next stage's work (if invited).

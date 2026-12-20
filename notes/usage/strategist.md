@@ -13,3 +13,10 @@
   docker), notes, room post. Rough estimate ~150K input tokens, ~15K output
   tokens; wall time well inside the one-hour timebox. No generator/scorer runs
   (the verifier owns measurement); no cost outside normal model usage.
+- 2026-12-20, Stage 2 Work Item 5 (record finalize after the Verifier's NOT
+  BETTER measurement): model `glm-5.3-flash` via provider `opencode-go`,
+  OpenCode runtime. One turn: state/git reads, notes updates, one commit, room
+  post and read-back. Rough estimate ~60K input tokens, ~5K output tokens;
+  wall time a few minutes. No containers, no background jobs, no
+  generator/scorer runs (the verifier owns measurement); no cost outside
+  normal model usage.
