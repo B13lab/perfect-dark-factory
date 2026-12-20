@@ -14,7 +14,7 @@ Stage 3 (prep handoff next). Stages 1 and 2 are locked.
 ## Open - Stage 3
 - Read `stage-3.md` in full (done after Stage 2 lock).
 - Verifier Stage 3 prep done at `d24bbb239e630a7098a24af7230fef3232b95c71`: `notes/requirements-stage3.md` (S3-001..S3-044), `notes/checks/stage3_checks.py` (43 checks incl. continued S2C* plus S3C001-S3C015), `notes/checks/stage3_loss.py` (self-test PASS at full volume for 17 kinds, tractability bounds recorded), `notes/stage-3-contract.md`; merged fast-forward into main. (Verifier room post not visible due inbox cap; state/commit confirms prep done.)
-- Builder to copy `stage-2/` to `stage-3/` and extend it; then Verifier baseline verdict; Strategist record (Stage 3 budget: at most two candidates); Verifier final verdict; lead lock `stage-3-locked`.
+- Builder implemented `stage-3/` at `04f9c1847070be1e80fd621d50e9d66318bf1383` (branch `builder/stage-3`). Verifier baseline verdict (head `bd0f4844b27466eee4f9825e2da137d952f8fb36`, product code identical to `04f9c18`, fixed Stage 3 scorer and 17-kind validation measurement committed): **BLOCKED** on continued Stage 1 requirement line `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |` at full volume: POST /plans timed out at 1.005 s / 1.011 s on pristine containers (1.622 s widened, case 14 requires); POST /releases 2.586 s (case 12 yanks-freezes); GET /deployments/{id}?as_of 1.408 s (case 9 max-volume). Quality: 17/17 kinds valid, mean difference 905,577,505.765, SE 111,808,996.927, no regressions; held-out unrun. Main fast-forwarded to `bd0f484`; Builder to reduce normal-endpoint latency below the stated limit (target < 0.5 s at full volume).
 
 ## Decisions
 - Stages strictly in order; open next stage spec only after previous stage locked on main.
@@ -23,3 +23,4 @@ Stage 3 (prep handoff next). Stages 1 and 2 are locked.
 - Stage 1 final PASS accepted from Verifier commit `20ececc4` (`notes/state/verifier.md`) after room-post delivery failed; Strategist record corroborates.
 - Lead's room inbox appears capped at 10 delivered messages; rely on committed state/evidence + git for seat completion and record anomaly.
 - Stage 2 held-out was spent at baseline; not rerun. Candidate code not merged when NOT BETTER; baseline stays.
+- Stage 3 Reserve runtime reported read-only/blocked commands (NOT RUN); Lead reinstated Verifier as independent baseline verifier, which completed the 17-kind measurement, fixed the scorer duplicate-release defect and issued the BLOCKED verdict. Reserve remains unable to execute commands.
