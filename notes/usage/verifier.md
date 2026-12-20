@@ -189,3 +189,25 @@
   Lead. Stage ready for the `main` fast-forward and `stage-2-locked` tag.
 - Cleanup: no containers or processes started this item; nothing to remove.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 3, Work Item 1 — prep registry, checks, scorer and contract
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: read `C:\df\spec\stage-3.md` in full, the Stage 1/2 registries, checks, scorers and
+  contracts, and the harness Stage 3/4 sample suites, `world_3.py`, `world_4.py`, `plugin.py`
+  and `cli.py`. Branch `verifier/stage-3-prep` from `8c83f7647fc1019c8aa81115c0092016a22b41b0`;
+  notes only, no product source touched.
+- Wrote `notes/requirements-stage3.md` (S3-001..S3-044 with quoted lines, checks and PENDING
+  status), `notes/checks/stage3_checks.py` (43 black-box checks: 28 continued S2C* and
+  S3C001–S3C015), `notes/checks/stage3_loss.py`, `notes/stage-3-contract.md` and a Stage 3 section
+  in `notes/checks/README.md`.
+- Scorer development evidence: `C:\df\work\s3-self-test-debug*.py`, `s3-profile.py`, `s3-bench.py`
+  (diagnostics of requirement closure, the coordinated-set search and the full-volume re-walk).
+  Repaired an `inside(None)` crash, aligned policy and validator on the same bounded pair set,
+  added the required re-walk after a coordinated set, swapped late rows so bundle profiles stay
+  inside 3,000 releases and 600 advisories, and cached version orders.
+- Self-test PASS: full-size generation for all 17 kinds; full simulation for three representative
+  kinds; 300/20/100/3,000/600/180, 68 yanks, 47 freezes, 3,660 requirement edges, non-empty
+  `via` and `as_of` snapshots, all starting-policy plans valid. Checks `--list` = 43; both files
+  `py_compile` clean. No service existed, so no HTTP/UI/grader run was made.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

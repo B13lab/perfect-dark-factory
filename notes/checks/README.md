@@ -68,6 +68,33 @@ starting-policy scorer reuses `stage1_loss.py` helpers but restates all four eco
 `self-test` was run on the prep commit (full volume 300/20/100/3,000/600/180, with 68 yanks and
 47 freezes on the tested seed, starting-policy loss 110,123,740).
 
+## Stage 3 files
+
+`stage3_checks.py` and `stage3_loss.py` extend the Stage 2 tools for the Stage 3 text. They carry
+the S2C* checks for the continued Stage 1/2 requirements and add S3C001–S3C015. Run them from
+the same WSL venv; raw output and screenshots stay under `/mnt/c/df/work`.
+
+```sh
+$PY notes/checks/stage3_checks.py --list
+$PY notes/checks/stage3_checks.py --base-url http://127.0.0.1:8080 \
+    --out /mnt/c/df/work/own/s3-own-01.json
+$PY notes/checks/stage3_checks.py --base-url http://<service-container>:8080 \
+    --repo /mnt/c/df/dark-factory --report /mnt/c/df/work/checks/s3-RUN/report.json \
+    --control-dir /out/control --heavy --ui --ui-out /mnt/c/df/work/s3-ui \
+    --out /mnt/c/df/work/own/s3-own-final.json
+$PY notes/checks/stage3_loss.py self-test
+$PY notes/checks/stage3_loss.py gen --seed 7 --kind requires-shared --size full \
+    --out /mnt/c/df/work/loss/s3-q7.json
+$PY notes/checks/stage3_loss.py run-set --base-url http://<service-container>:8080 \
+    --split validation --size full --n 14 --out /mnt/c/df/work/loss/s3-validation.json
+```
+
+`stage3_checks.py --list` enumerates 43 checks (28 continued S2C* and 15 S3C*). `--control-dir`
+enables the SIGKILL persistence check S3C012, `--heavy` the full-volume timing check S3C013,
+`--ui` the dashboard check S3C014; without them those checks SKIP. S3C015 checks the Stage 4
+overshoot boundary. `stage3_loss.py self-test` PASS at full volume on the prep commit; see
+`notes/stage-3-contract.md` for the grader contract and the recorded tractability bounds.
+
 ## Verdict rules remembered by this seat
 
 - Run the provided checker once and these checks twice on a fresh clean copy of the full named

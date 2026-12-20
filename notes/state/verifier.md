@@ -1,70 +1,52 @@
 # Verifier state
 
 ## Current task
-Stage 2, Work Item 6 — final verdict on the integrated Stage 2 revision. Lead's handoff named
-starting revision `ef593264b2ee133570355328366ae9d8a52b213d` on `main`. This is a final verdict,
-issued only after the Strategist record was finalized in the room and committed in the revision.
+Stage 3, Work Item 1 — prepare the Stage 3 requirements registry, checks and measurement
+contract. Lead's handoff named starting revision `8c83f7647fc1019c8aa81115c0092016a22b41b0`
+(`main`). This is prep only: no Stage 3 implementation has started.
 
-## Verified revision and branch
-Branch `verifier/stage-2-final`, created from `ef593264b2ee133570355328366ae9d8a52b213d`.
-The exact final branch head (this notes commit) is named in the room verdict; it is the last
-commit on the branch, so Lead can fast-forward `main` to it and tag `stage-2-locked` on the same
-commit. Only `notes/state/verifier.md` and `notes/usage/verifier.md` were edited by me; no
-`stage-1/` or `stage-2/` product source was touched.
+## Branch and files
+Branch `verifier/stage-3-prep`, created from `8c83f7647fc1019c8aa81115c0092016a22b41b0`;
+notes only, no product code and no commit to `main`. `stage-1/` (locked `20ececc4...`) and
+`stage-2/` (locked `2a3213a1...`) must stay unchanged; no stage product source was edited.
 
-## Integration confirmation (deciding output)
-- `git diff --stat 0d14facdc1cb6ae2a1b44a91deb67c1a9a573000 ef593264b2ee133570355328366ae9d8a52b213d -- stage-1 stage-2 stage-3 stage-4` → empty (no output).
-- `git diff --stat stage-1-locked ef593264b2ee133570355328366ae9d8a52b213d -- stage-1` → empty (no output).
-- `git rev-parse ef593264...:stage-2/app.py` = `91a85900ef825b0ff1756438678ab789df35f156`, identical to baseline code `0d14fac...` and different from the rejected candidate `6cb24d7...` blob `672f56e1f1c0853fb0fb0bea3ba9986b548164a2`. The candidate is NOT in the integrated revision.
-- `stage-1-locked` = `20ececc4e6c89833e8900429114b8108131e9431`; stage-1/ in the integrated revision is identical.
-- The Strategist record is in the room (messages `4697de4b`, `5ba0d792`) and committed in the revision: `notes/state/strategist.md`, `notes/decisions.md`, `notes/usage/strategist.md` at `ef593264` state CANDIDATE NOT BETTER, baseline `11644a7` stays, one-candidate budget spent, no further candidate. Lead's integration notes are committed at `ef593264`.
+- Registry: `notes/requirements-stage3.md` — S3-001..S3-044, each with a quoted specification
+  line, covering check and status (`PENDING`); continued Stage 1/2 requirements are referenced,
+  with their S2C* checks carried into the Stage 3 suite.
+- Checks: `notes/checks/stage3_checks.py` — 43 checks (28 continued S2C* + S3C001–S3C015).
+  S3C001 release `requires`; S3C002/S3C003 `via`; S3C004 rule 3; S3C005 rule 4 coordinated sets;
+  S3C006 yanks/freezes; S3C007 `as_of` validation; S3C008–S3C010 `as_of` exposures/summary/
+  deployments; S3C011 stage-2 import; S3C012 SIGKILL persistence; S3C013 full-volume timing;
+  S3C014 dashboard continuation; S3C015 Stage 4 overshoot boundary.
+- Scorer: `notes/checks/stage3_loss.py` — generator with requirements, bundle profiles and
+  closure, Oracle with `needs`/`tops`/`via`, requirement-closure validation, Stage 3 rule 4 and
+  `as_of` audit; `compare` reuses the paired statistics.
+- Contract: `notes/stage-3-contract.md`; commands in `notes/checks/README.md`.
 
-## Baseline PASS evidence (referenced, not rerun on unchanged code)
-Per the avoid-duplicate-reruns rule, no full official checker, no full check suite and no spent
-held-out split were rerun on the unchanged code; the baseline PASS report and revision stand.
-- Baseline code `0d14facdc1cb6ae2a1b44a91deb67c1a9a573000` (Builder `c93d37bb...`, notes head
-  `6969223a00877e5a4e552cd3e45dce081316a323`): `stage-1/` equals `stage-1-locked`; stage-folder
-  diff from Builder's commit empty.
-- Official checker `s2-verifier-wi3-r2` (run_id `a78228ed756644ceb568e1a11bed4e93`, WSL isolated,
-  clean clone `C:\df\work\verify-s2-final`): `state=completed`, schema 2, revision `0d14fac...`,
-  stage 1 8/8 PASS, stage 2 12/12 PASS, stage 3 overshoot probe FAIL (0 of 6), `claimed_stage=2`,
-  `overshoot=null`. Raw: `C:\df\work\checks\s2-verifier-wi3-r2`.
-- Own Stage 2 suite twice at `0d14fac...`: 28/28 PASS both, no SKIP, identical status sets;
-  slowest aggregate 0.087 s and 0.077 s, reset 0.010/0.015 s, import 0.105/0.090 s; S2C020
-  SIGKILL yank/freeze replay PASS; S2C021 accepted the same-SHA completed report. Raw:
-  `C:\df\work\s2-out\own-r2.json`, `own-r3.json`.
-- Stage 1 regression on the stage-2 service: C001–C019 and C021 PASS, C020 SKIP (no --heavy).
-- Dashboard: six states at desktop 1280×800 and phone 390×844; required elements visible and
-  readable, no overflow, contrast ≥ 9.11, Tab/Enter reach and activate Open, no external loads;
-  no concrete UI defect. Screenshots inspected under `C:\df\work\s2-out\ui-r2`.
-- Validation full volume, all 14 named kinds: 14/14 valid, 0 broken, 0 regressions; mean
-  difference 4,381,295 below the starting policy, SE 1,053,339.701, mean without best 3,508,007.692,
-  largest single quarter loss 1,457,196,294, slowest 0.187 s, verdict BETTER.
-  Raw: `C:\df\work\s2-out\loss-validation-full-n14.json`.
-- One post-freeze held-out run at baseline (aggregate only): 6/6 valid, 0 broken, 0 regressions;
-  mean difference 2,693,340.5, SE 806,878.425, mean without best 2,293,881.8, slowest 0.099 s,
-  verdict BETTER. Raw: `C:\df\work\s2-out\loss-heldout-full-n6.json`. Not rerun.
-- No response exceeded half the 1 s limit at full volume (slowest 0.187 s). No requirement line
-  is broken, so no BLOCKED.
+## Artifact self-checks (foreground)
+- `python -m py_compile notes/checks/stage3_checks.py notes/checks/stage3_loss.py` clean.
+- `stage3_checks.py --list` enumerates 43 checks.
+- `stage3_loss.py self-test` PASS: generation at full stated volume for all 17 named kinds;
+  full simulation on `mixed`, `requires` and `yanks-freezes`; 3,660 requirement edges, non-empty
+  `via` and `as_of` snapshots; every starting-policy plan valid. Counts: 300 deployments, 20
+  teams, 100 packages, 3,000 releases, 600 advisories, 180 days, 68 yanks, 47 freezes.
+- No service existed, so no HTTP/UI/grader run was made. The tractability bounds in the scorer
+  are recorded in `notes/stage-3-contract.md`.
 
-## Candidate measurement (referenced, from Work Item 5)
-Candidate `6cb24d7bc4aba72c661dce4bec18406663994104` measured NOT BETTER on the same 14 cases:
-mean paired difference (baseline minus candidate) 0.0, SE 0.0, every by-kind mean 0.0, 14/14
-valid, 0 broken, 0 regressions, largest single quarter loss 1,457,196,294, mean without best 0.0,
-slowest 0.18 s. Verdict recorded in room message `23282f45`, notes commit `56c6e072...` on
-`verifier/stage-2-candidate`, raw `C:\df\work\s2-out\loss-candidate-vs-baseline-n14.json`.
-There is no measured gain, so the baseline stays; the candidate code is absent from the
-integrated revision.
-
-## Verdict
-**FINAL PASS** for Stage 2 on the final branch head named in the room post. Stage 2 is ready for
-the Lead to fast-forward `main`, create `stage-2-locked` on the same commit, verify both hashes,
-and open Stage 3.
+## Grader contract (observed from the harness)
+`--stage 3` builds `stage-3/` as the service, builds locked `stage-2/` as the upgrade source
+(`--previous-base-url`), runs cumulative suites 1–3 against the stage-3 service, and runs the
+stage-4 overshoot probe (amendments, withdrawals, late scans, acceptances, `since`, `known`).
+Health 200 with `status=ok` in 60 s; isolated network with no outbound access; SIGKILL restart
+from control dir; 1 s per request / 10 s reset and import; 2 vCPU / 3 GiB; full volume as above.
+A verdict needs a completed schema-2 report for the exact SHA with `overshoot=null` and
+`claimed_stage=3`. Stage 4 features must not be implemented in `stage-3/`.
 
 ## Open items
-- None for Verifier. No BLOCKED: every applicable requirement was satisfied, no regression, all
-  response times below half the limit, and the strategist record is in the room and the revision.
+- Builder starts only on the Lead's implementation handoff naming the prepared checks and the
+  starting revision. Do not run any Stage 3 verdict before that handoff.
 
 ## Next action
-Hold for the next Lead handoff; on wake-up re-read this file and `git log`. Do not rerun
-unchanged-SHA suites or the spent held-out split.
+Post "prep done" in the room with the full commit SHA, registry path and contract summary,
+tagging Lead; read the room back once; then hold for the next Lead handoff. On wake-up re-read
+this file and `git log`.
