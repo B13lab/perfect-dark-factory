@@ -1,6 +1,44 @@
 # Verifier state
 
-## Current task
+## Current task (Stage 4, Work Item 3 — fresh baseline verdict on the latency fix)
+Lead handoff arrived 2026-12-20T17:57Z. **Verdict: BASELINE PASS** on Builder's committed
+latency fix `30be349fbd929c801023d13fd747536177153828` (branch `builder/stage-4-latency`,
+parent `1a8cc959c34bd2a018e70c43d59aa8f46a3a927f`). Branch `verifier/stage-4-baseline2` was
+cut from that SHA; only `notes/` was edited by this seat. Last verified product revision:
+`30be349fbd929c801023d13fd747536177153828`; `git diff --stat 30be349 <branch-head> -- stage-1
+stage-2 stage-3 stage-4` is empty, locked stages byte-identical, no stage-5 path.
+
+### Work Item 3 (fresh) result: BASELINE PASS
+- **Checker (once):** `s4-verifier-wi3b-r1`, run id `9b3abf8f9e834718a85c470d0370315b`, built
+  from a standalone clean clone at the full SHA. `state=completed`, `schema_version=2`,
+  `revision=30be349fbd929c801023d13fd747536177153828`, stages 1-4 PASS (8/12/6/6),
+  `claimed_stage 4`, `overshoot null`, `highest_contiguous 4`.
+- **Own checks (twice):** repaired inherited S2C021 in `stage4_checks.py` (it asserted a stage-3
+  report on a stage-4 run) and documented it in `notes/checks/README.md`. Both runs from the
+  clean clone with locked stage-3 previous, `--skip-s2-import --skip-overshoot --heavy --ui
+  --control-dir --report`: **59 PASS / 0 FAIL / 0 SKIP each**, identical. The 1 SKIP of the
+  earlier item became a PASS because a real grader report path was supplied. S4C018 full-volume
+  slowest normal 0.126 s, reset 0.013 s, import 0.880 s; SIGKILL restart, stage-3 import floors,
+  desktop+phone dashboard screenshots inspected and readable (no layout/contrast defect).
+- **Latency BLOCKED fixed:** full 180-day plays at 300 deployments / 20 teams / 3,000 releases /
+  600 advisories on 2 CPUs / 3 GiB with strict 1 s / 10 s timeouts. Case 8 `null-ranges`:
+  `POST /plans` days 165-179 0.132-0.237 s, post-play days 180/181/182 0.134/0.119/0.119 s,
+  play max 0.292 s; case 9 `max-volume`: days 165-179 0.203-0.290 s, post-play 0.157/0.156/0.177 s,
+  play max 0.290 s. Stage-4 kinds 17/19/20/21 play maxima 0.154/0.127/0.162/0.157 s. Slowest
+  normal endpoint over all six plays 0.292 s (`POST /plans`), far under the 0.5 s half-limit;
+  reset max 2.073 s and S4C018 import 0.880 s, under the 5 s half-limit of the 10 s budget.
+  No request exceeded 1 s; no `over1` on any normal endpoint. Requirement previously broken:
+  `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
+  (`C:\df\spec\stage-1.md:52`).
+- **Quality unchanged:** all 24 full-size validation kinds run fresh on 30be349 (6 in the timing
+  plays, 18 in batches), 24 valid / 0 broken. Every per-case candidate/start loss is identical to
+  the previous baseline; mean gain 918,562,037, SE 81,384,003 (mean > 2 SE), mean without best
+  case 891,813,691 (best case 12 `yanks-freezes`), no regressions. Held-out split UNRUN.
+- Raw output: `C:\df\work\s4-baseline2\` (checker `C:\df\work\checks\s4-verifier-wi3b-r1\`),
+  timing JSON under `timing\`, validation JSON under `loss\`. All containers started for this
+  item were removed.
+
+## Previous item (BLOCKED baseline on `8c971b62`)
 Stage 4, Work Item 3 — **baseline verdict** on Builder's committed Stage 4 revision
 `eee0c68e1772479dfeb7fcc651e26f56ead67d76` (branch `builder/stage-4`, parent `0f40508`).
 Lead's handoff arrived 2026-12-20T15:20Z. Branch `verifier/stage-4-verify` was created from
@@ -121,9 +159,10 @@ Lead's handoff arrived 2026-12-20T15:20Z. Branch `verifier/stage-4-verify` was c
   never inside the result repository. No containers were started.
 
 ## Open items
-- None within this work item. Commit the prep notes/checks on `verifier/stage-4-prep`, post
-  `prep done` with the full SHA tagging `@azovbp/lead`, read the room back, end the turn.
+- None within this work item. Baseline PASS keeps Stage 4 open for the Strategist record; a
+  FINAL PASS still needs that record in the room and the single post-freeze held-out run, which
+  remains unrun. No Stage 5 exists, so no overshoot probe applies.
 
 ## Next action
-Wait for Lead to merge prep and send the Stage 4 implementation handoff to Builder. On a new work
-item, re-read this file and `git log` first.
+End the turn after the baseline verdict is posted and read back. Await the Lead's next handoff
+(Strategist record / final verdict); on wake-up re-read this file and `git log` first.

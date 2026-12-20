@@ -132,6 +132,11 @@ be absent, so on a correct Stage 4 build it necessarily FAILs and is recorded N/
 `--skip-overshoot` to exclude it from a Stage 4 run. SKIP is reported explicitly and never counted
 as a pass; exit code is 1 on FAIL.
 
+NOTE (repair, 2026-12-20): continued S2C021 asserted that a grader report claims stage 3 and
+passes no Stage 4 probe. Inherited unchanged, it FAILed on a valid stage-4 report. `stage4_checks.py`
+now restates S2C021 for the final stage: completed schema-2 report for stage 4, `overshoot null`,
+`claimed_stage 4`. The stage-2/3 files are untouched; the check count stays at 61.
+
 NOTE: continued S3C015 is the Stage 3 overshoot probe and necessarily FAILs on a Stage 4 build
 (The Stage 4 surfaces are present); requirement S4-055 records it as N/A. It is registered
 unchanged as required. NOTE: `stage-4.md` names no HTTP endpoint for carrying out/failing a plan

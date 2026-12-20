@@ -397,3 +397,25 @@
   `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
   (`C:\df\spec\stage-1.md:52`). Verdict posted tagging `@azovbp/lead`.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 3 (fresh) — baseline verdict on the latency fix
+
+- Model: `hy4-flash` (OpenCode Go), effort high.
+- Work: Lead named `30be349fbd929c801023d13fd747536177153828`. Created branch
+  `verifier/stage-4-baseline2` and a standalone clean clone at the full SHA under
+  `C:\df\work\s4-baseline2\repo`; confirmed empty product diff and locked stages.
+- Tool defect in my own artifact found and repaired: continued S2C021 inherited the stage-3
+  report assertion and FAILed on a valid stage-4 report (`grader report is not for stage 3`).
+  Restated for the final stage in `stage4_checks.py` and documented in `notes/checks/README.md`;
+  re-verified `--list` and `py_compile`.
+- Official checker once: `s4-verifier-wi3b-r1`, run id `9b3abf8f9e834718a85c470d0370315b`,
+  completed / schema 2 / exact SHA / stages 1-4 pass / claimed 4 / overshoot null.
+- Own checks twice: 59 PASS / 0 FAIL / 0 SKIP each, identical; S4C018 slowest normal 0.126 s,
+  reset 0.013 s, import 0.880 s; SIGKILL, import floors, desktop+phone screenshots inspected.
+- Timing plays (own instrumentation, `timing_play.py`): cases 8, 9, 17, 19, 20, 21 at full stated
+  volume; every normal endpoint <= 0.292 s; `POST /plans` late days 0.125-0.290 s and post-play
+  0.045-0.177 s; reset max 2.073 s. Raw per-request JSON under `C:\df\work\s4-baseline2\timing\`.
+- Validation: 24 full-size kinds fresh, 0 broken, every per-case loss identical to the prior
+  baseline; mean gain 918,562,037, SE 81,384,003, no regressions. Held-out unrun. Raw `loss\`.
+- Containers started for this item were all removed. Token counts, wall-clock time and spend are
+  not metered by this runtime; no figure invented.

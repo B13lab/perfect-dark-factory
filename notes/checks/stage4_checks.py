@@ -83,9 +83,28 @@ def check(name: str, reqs: list[str]):
     return deco
 
 
+# Continued S2C021 checks the grader report. The Stage 3 version asserts that the report
+# claims stage 3 and that no Stage 4 overshoot passes; on a Stage 4 report that assertion is
+# necessarily false. Restate it for the final stage: completed schema-2 report for stage 4,
+# no Stage 5 probe, claimed stage 4. (Tool defect found in this seat's own artifact, repaired
+# 2026-12-20 before the baseline verdict.)
+def _s2c021_stage4(ctx):
+    if not ctx.report:
+        return {"status": "SKIP", "reason": "no grader report path given (--report)"}
+    report = json.loads(pathlib.Path(ctx.report).read_text(encoding="utf-8"))
+    assert report.get("state") == "completed", "grader report is not completed: NOT RUN"
+    assert report.get("schema_version") == 2, "grader report is not schema 2"
+    assert "4" in (str(report.get("stage")), str(report.get("implementation_stage"))), \
+        "grader report is not for stage 4"
+    assert not report.get("overshoot"), \
+        f"stage-4/ passes a Stage 5 probe ({report.get('overshoot')}): implement no Stage 5 features"
+    assert report.get("claimed_stage") == "4", "grader did not claim stage 4"
+    return {"state": "completed", "overshoot": None, "claimed_stage": "4"}
+
+
 # Register every continued check by reference, not by copying its code.
 for _name, _reqs, _fn in s3.CHECKS:
-    CHECKS.append((_name, _reqs, _fn))
+    CHECKS.append((_name, _reqs, _s2c021_stage4 if _name == "S2C021" else _fn))
 
 
 # --- small helpers built on the Stage 4 surfaces ---------------------------------------------
