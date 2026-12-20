@@ -30,3 +30,14 @@
   wall time within the one-hour-per-candidate timebox (analysis phase only —
   no candidate advanced to a formal proposal). Raw outputs under
   `C:\df\work\strat_s3\`. No cost outside normal model usage.
+- 2026-12-20, Stage 4 Work Item 4 (strategist record; no-candidate analysis
+  with a local variant probe): model `glm-5.3-flash` via provider
+  `opencode-go`, OpenCode runtime. One turn: repository/spec/scorer reading,
+  acceptance census on the Verifier's validation quarters, in-process A/B
+  harness build (reusing the Stage 3 approach), one surgical planner variant
+  built and measured on 7 full-size tune kinds per arm (14 foreground python
+  processes, each time-limited; no docker, no HTTP services), notes, room post
+  and read-back. Rough estimate ~230K input tokens, ~25K output tokens; wall
+  time within the one-hour-per-candidate timebox (no candidate advanced to a
+  formal proposal). Raw outputs under `C:\df\work\strat_s4\`. No cost outside
+  normal model usage.
