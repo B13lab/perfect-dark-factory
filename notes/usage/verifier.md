@@ -376,4 +376,24 @@
   applies it to neither oracle (note 6).
 - Foreground self-tests after repair: `py_compile` clean; `stage4_checks.py --list` = 61;
   `stage4_loss.py self-test` PASS in 7.918 s. Raw output `C:\df\work\checks\s4-verify-list.txt`
-  and `C:\df\work\loss\s4-verify-selftest.txt`. Held-out split unspent.
+  and `C:\df\work\loss\s4-verify-selftest.txt`.
+- Further scorer defects found during validation and repaired: 400-pair holding cap under-counted
+  open exposures at full volume; `begun_at` replay had to be exact (a late scan can open a gap
+  after the day it arrives), with cached holding sets per day and LRU-cached version comparison;
+  a generated exploit could target a withdrawn advisory. Final self-test PASS in 0.929 s.
+- Verdict work: official checker once on a standalone clean clone at `fa1b874…`
+  (`s4-verifier-wi3-r1`, run id `083c3d4c23f145bea8f11c54983111c9`): completed, schema 2,
+  stages 1-4 pass, claimed stage 4, overshoot null. Own checks twice: 58 PASS/0 FAIL/1 SKIP
+  each; S4C018 full-volume slowest normal 0.134 s then 0.169 s, reset 0.010/0.007 s, import
+  0.878/0.871 s; SIGKILL watcher, stage-3 import floors, dashboard desktop+phone and error
+  states inspected. Read-model audit passed at full volume on one case.
+- Validation loss: 24 full-volume cases (one per kind, mid-period Stage 4 events), 0 broken;
+  mean gain 918,562,037 vs Stage 4 starting policy, SE 81,384,003, mean without best case
+  891,813,691, no regressions; comparison `C:\df\work\s4-baseline\loss\validation-compare.json`.
+  Held-out split unspent.
+- **Latency regression BLOCKED:** full-period plays show `POST /plans` 0.8–0.99 s late in the
+  quarter (max 0.989 s in `null-ranges`, 0.563 s in `max-volume`), above the 0.5 s half-limit;
+  reproduced from inside the container (days 180/181/182: 0.818/0.816/0.812 s). Quoted line:
+  `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
+  (`C:\df\spec\stage-1.md:52`). Verdict posted tagging `@azovbp/lead`.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

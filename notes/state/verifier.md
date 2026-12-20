@@ -7,16 +7,32 @@ Lead's handoff arrived 2026-12-20T15:20Z. Branch `verifier/stage-4-verify` was c
 `eee0c68`; this seat edits only `notes/`. Result repository `C:\df\dark-factory`; WSL
 `/mnt/c/df/dark-factory`. State at handoff: locked stage-1/2/3 byte-identical to their tags.
 
-### Work Item 3 progress
+### Work Item 3 result: BLOCKED (latency)
 - Repaired all Builder-flagged defects in this seat's own prepared artifacts: S4C004, S4C006,
-  S4C008, S4C018 in `notes/checks/stage4_checks.py`; `begun_at` replay clamp and acceptance
-  note 6 in `notes/checks/stage4_loss.py`. Resolved the amendment/withdrawal timing question
-  against `world_4.py`: those events are sent at the current day, so §3's strict rule holds;
-  no product change is implied. Another latent S4C018 defect (timing a dict instead of a `Resp`)
-  was also repaired.
-- Self-tests after repair PASS: `py_compile`, `--list` = 61, loss `self-test` 7.918 s.
-- Pending: commit repairs, build a fresh clean copy of the full revision, run the official
-  stage-4 checker once and my own checks twice, measure validation loss/latency, post verdict.
+  S4C008, S4C018 in `notes/checks/stage4_checks.py`; and in `notes/checks/stage4_loss.py` the
+  `begun_at` replay clamp, the 400-pair holding cap, acceptance note 6, the withdrawn-exploit
+  generator case, plus an LRU cache on pure version comparison for tractability. Resolved the
+  amendment/withdrawal timing question against `world_4.py`: those events are sent at the
+  current day, so §3's strict rule holds; no product change is implied. Two more latent S4C018
+  defects (timing a dict instead of a `Resp`, stale exercise days) were also repaired.
+- Official checker once (`s4-verifier-wi3-r1`, run id `083c3d4c23f145bea8f11c54983111c9`,
+  clone at `fa1b874…`): `state=completed`, schema 2, stages 1-4 pass, `claimed_stage 4`,
+  `overshoot null`. Own checks twice from a fresh clone: 58 PASS / 0 FAIL / 1 SKIP each;
+  full-volume slowest normal endpoint 0.134 s / 0.169 s (S4C018), reset 0.01/0.007 s,
+  import 0.878/0.871 s; SIGKILL restart, locked-stage-3 import floors and dashboard
+  desktop/phone screenshots all checked.
+- Validation loss, 24 cases at full stated volume, all kinds mid-period Stage 4 events:
+  24 valid, 0 broken; mean difference 918,562,037, SE 81,384,003 (better by >2 SE), mean
+  without best case 891,813,691, no regressions. Held-out split UNRUN.
+- **BLOCKED on latency:** a full 180-day play at 300 deployments/600 advisories shows
+  `POST /plans` at 0.8–0.99 s from day ~165 onward (e.g. `null-ranges` case max 0.989 s;
+  `max-volume` 0.563 s), breaching the 0.5 s half-limit. Reproduced with the official
+  S4C018 probe absent because that probe uses slots=5 and a lighter state. Confirmed from
+  inside the container after the play: days 180/181/182 = 0.818/0.816/0.812 s.
+  Requirement line: `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
+  (`C:\df\spec\stage-1.md:52`).
+- Raw output under `C:\df\work\s4-baseline\` and `C:\df\work\checks\s4-verifier-wi3-r1\`.
+  All containers started for this item were removed.
 
 
 ## Starting identity (verified)

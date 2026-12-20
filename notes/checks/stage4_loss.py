@@ -61,12 +61,14 @@ Oracle model (by moment = (day, acceptance order)):
     ignores exposures accepted on the plan's day, both in the starting policy and in validation.
 
 Tractability bounds (recorded, and used identically by the policy and the validator):
-  * MAX_REPLAY_DAYS = None: opened_day for a *read* is replayed exactly over all moments
-    0..day (a 20-day window under-reported long-lived exposures and therefore their fix_by);
-    results are memoised per (day, seq_limit) for one accepted day. For a loss, opened_day
-    is tracked incrementally (no replay).
-  * MAX_HOLDING_SCAN = 400 pairs per replay step: only the first 400 (deployment, advisory)
-    holding pairs are considered.
+  * opened_day for a *read* is replayed exactly over moments 0..day (a 20-day window
+    under-reported long-lived exposures and their fix_by). Replay results are memoised per
+    (day, seq_limit) for one accepted day, and the per-day holding sets they walk are cached
+    with invalidation from the day of every late event. For a loss, opened_day is tracked
+    incrementally (no replay). There is no cap on holding pairs: full volume can exceed 400.
+  * There is no cap on holding pairs per replay step: a full-volume quarter can hold more
+    than 400 open exposures at once, and truncating the read model under-counted them
+    (service 528 vs oracle 400 on the first validation case).
   * MAX_CLOSING_BUDGET = 12 and at most 3 targets / 40 candidate pairs: the coordinated-set
     search is inherited from s3.Oracle and bounded there.
 Full volume (180 days, 300 deployments) therefore stays tractable: each day's work is bounded
@@ -114,6 +116,7 @@ and measured wall time are printed by `self-test`.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 import math
 import os
@@ -127,6 +130,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stage1_loss as s1
 import stage2_loss as s2
 import stage3_loss as s3
+
+# Version comparison is pure and is evaluated millions of times in a full-volume replay;
+# caching it changes no result and keeps the validation set tractable.
+s1.version = lru_cache(maxsize=200000)(s1.version)
+s3.order = lru_cache(maxsize=200000)(s3.order)
 
 # --- derived quantities (reused, not redefined) ------------------------------------------
 ECOSYSTEMS = s3.ECOSYSTEMS
@@ -345,6 +353,19 @@ def make_quarter(seed: int, *, size: str = "full", kind: str = "mixed") -> dict:
         for key in _NEW_KEYS:
             events.setdefault(key, [])
     _inject_stage4(q, seed, kind)
+    # A withdrawn advisory refuses later flags with 409 withdrawn (and the harness world
+    # filters them before sending). Do the same here: the base Stage 3 generator can
+    # schedule an exploit for an advisory this Stage 4 quarter later withdraws.
+    withdrawn_day: dict[str, int] = {}
+    for day, ev in enumerate(q["days"]):
+        for row in ev.get("withdrawals", ()):
+            aid = row["advisory_id"]
+            withdrawn_day[aid] = min(day, withdrawn_day.get(aid, day))
+    for day, ev in enumerate(q["days"]):
+        ev["exploited"] = [aid for aid in ev.get("exploited", ())
+                           if withdrawn_day.get(aid, day + 1) > day]
+        ev["late_exploited"] = [row for row in ev.get("late_exploited", ())
+                                if withdrawn_day.get(row["advisory_id"], day + 1) > day]
     q["kind"] = kind
     q["base_kind"] = base_kind
     return q
@@ -361,7 +382,7 @@ class Oracle(s3.Oracle):
     """
 
     MAX_REPLAY_DAYS = None     # None: replay opened_day of a read over all days 0..day, exactly
-    MAX_HOLDING_SCAN = 400     # at most this many holding pairs examined per replay step
+    MAX_HOLDING_SCAN = None    # None: no truncation of the holding set (full volume can exceed 400)
 
     def __init__(self, quarter: dict):
         super().__init__(quarter)
@@ -376,11 +397,17 @@ class Oracle(s3.Oracle):
             d: [(0, dict(p))] for d, p in self.truth.items()}
         self.failed: set[str] = set()
         self._skip_accepted = False
+        self._holding_cache: dict[tuple, dict] = {}    # holding sets per (day, seq_limit, source)
 
     def _next(self) -> int:
         v = self.seq
         self.seq += 1
         return v
+
+    def _invalidate_from(self, day: int) -> None:
+        """A late event can rewrite holdings from `day` onward; drop those cached reads."""
+        for key in [k for k in self._holding_cache if k[0] >= day]:
+            del self._holding_cache[key]
 
     # -- recording Stage 4 events ----------------------------------------------------------
 
@@ -389,6 +416,7 @@ class Oracle(s3.Oracle):
         aid = row["advisory_id"]
         self.published[aid] = {"ranges": row["ranges"], "severity": row["severity"],
                                "published_day": row["day"]}
+        self._invalidate_from(row["day"])
 
     def exploit(self, aid: str, day: int) -> None:
         super().exploit(aid, day)
@@ -408,6 +436,7 @@ class Oracle(s3.Oracle):
             cur["severity"] = severity
         cur["amended_day"] = day
         self.amendments.setdefault(aid, []).append((day, seq, ranges, severity))
+        self._invalidate_from(day)
         self._retell(cur)
 
     def withdraw(self, aid: str, day: int) -> None:
@@ -415,6 +444,7 @@ class Oracle(s3.Oracle):
         cur = self.advisories[aid]
         cur["withdrawn_day"] = day
         self.withdrawals[aid] = (day, seq)
+        self._invalidate_from(day)
         for dep in self.deployments:
             self.told(dep)
 
@@ -427,6 +457,7 @@ class Oracle(s3.Oracle):
         self.reported[dep] = pkgs
         self.scanned[dep] = day
         self.scan_history[dep].append((day, self._next(), pkgs))
+        self._invalidate_from(day)
         if told:
             self.told(dep)
 
@@ -493,18 +524,24 @@ class Oracle(s3.Oracle):
         return found
 
     def holding_at(self, day: int, seq_limit=_INF, source: str = "reported") -> dict:
+        ck = (day, seq_limit, source)
+        if ck in self._holding_cache:
+            return self._holding_cache[ck]
         found = {}
         for dep in self.deployments:
             running = (self.scan_at(dep, day, seq_limit) if source == "reported"
                        else self.truth_at(dep, day))
-            for key, v in (running or {}).items():
-                eco = eco_of(key)
-                for aid in self.by_package.get(key, ()):
-                    if len(found) >= self.MAX_HOLDING_SCAN:
+            for pkg_key, v in (running or {}).items():
+                eco = eco_of(pkg_key)
+                for aid in self.by_package.get(pkg_key, ()):
+                    if (self.MAX_HOLDING_SCAN is not None
+                            and len(found) >= self.MAX_HOLDING_SCAN):
+                        self._holding_cache[ck] = found
                         return found
                     st = self.advisory_at(aid, day, seq_limit)
                     if st["active"] and inside(eco, v, st["ranges"]):
-                        found[(dep, aid)] = (key, v)
+                        found[(dep, aid)] = (pkg_key, v)
+        self._holding_cache[ck] = found
         return found
 
     def accepted_until(self, dep: str, aid: str, day: int, seq_limit=_INF):
@@ -514,13 +551,13 @@ class Oracle(s3.Oracle):
         return max(vals) if vals else None
 
     def begun_at(self, day: int, seq_limit=_INF) -> dict:
-        """opened_day by exact replay of moments 0..day (late scans included).
+        """opened_day of each holding pair by exact replay of moments 0..day.
 
-        An exposure can stay open far longer than any short replay window (fix_by reaches
-        180 days), so clamping the walk to the last 20 days reported a too-late opened_day
-        and a wrong fix_by for long-lived exposures. Replay from day 0 instead. Reads repeat
-        at the same accepted day inside an audit, so cache results per (day, seq_limit) and
-        drop the cache when the accepted day advances (new events can change earlier reads).
+        A 20-day window under-reported long-lived exposures and their fix_by. An incremental
+        tracker is also wrong: a late scan received after day d rewrites days before d, so it
+        can open a gap that the tracker never saw. Replay is exact; holding sets are cached per
+        (day, seq_limit, source) with targeted invalidation from the day of each late event,
+        and replay results are memoised per (day, seq_limit) for one accepted day.
         """
         if getattr(self, "_begun_cache_day", None) != self.accepted:
             self._begun_cache = {}
@@ -528,9 +565,8 @@ class Oracle(s3.Oracle):
         key = (day, seq_limit)
         if key in self._begun_cache:
             return dict(self._begun_cache[key])
-        first = 0 if self.MAX_REPLAY_DAYS is None else max(0, day - self.MAX_REPLAY_DAYS)
         began = {}
-        for t in range(first, day + 1):
+        for t in range(0, day + 1):
             held = set(self.holding_at(t, seq_limit))
             for pair in [p for p in began if p not in held]:
                 del began[pair]
