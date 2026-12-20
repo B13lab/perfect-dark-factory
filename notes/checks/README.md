@@ -99,6 +99,45 @@ requirement only for imports of stage-2 documents). S3C015 checks the Stage 4 ov
 boundary. `stage3_loss.py self-test` PASS at full volume on the prep commit; see
 `notes/stage-3-contract.md` for the grader contract and the recorded tractability bounds.
 
+## Stage 4 files
+
+`stage4_checks.py` reuses the `stage3_checks.py` framework (`import stage3_checks as s3`): it
+registers all 43 continued S2C*/S3C* checks by reference and adds S4C001–S4C018 from the words of
+`stage-4.md`. `--list` enumerates 61 checks. Run from the same WSL venv; raw output, quarters and
+screenshots stay under `/mnt/c/df/work`.
+
+```sh
+$PY notes/checks/stage4_checks.py --list
+$PY notes/checks/stage4_checks.py --base-url http://127.0.0.1:8080 \
+    --out /mnt/c/df/work/own/s4-own-01.json
+$PY notes/checks/stage4_checks.py --base-url http://<service-container>:8080 \
+    --repo /mnt/c/df/dark-factory --report /mnt/c/df/work/checks/s4-RUN/report.json \
+    --previous-base-url http://<locked-stage-3-container>:8080 --skip-s2-import --skip-overshoot \
+    --control-dir /out/control --heavy --ui --ui-out /mnt/c/df/work/s4-ui \
+    --out /mnt/c/df/work/own/s4-own-final.json
+$PY notes/checks/stage4_checks.py --only S4C001 S4C011 --base-url http://svc:8080
+```
+
+`--previous-base-url` must point at a **locked stage-3** service for the S4C015/S4C016 import
+checks. The continued S3C011 needs a locked stage-2 export (`stage2` format plus an `as_of` day
+floor) and cannot work with a stage-3 previous service: pass `--skip-s2-import` to exclude it.
+S4C015/S4C016 replace it with the stage-3-export import checks and the scan/`known` floors.
+`--heavy` enables S4C018, the deterministic full-volume (300 deployments / 3,000 releases /
+600 advisories / 180 days) per-endpoint timing probe, measuring against the 1 s / 10 s limits and
+their 0.5 s / 5 s half-limits; without it S4C018 SKIPs. `--control-dir` enables the continued
+SIGKILL watchers, `--ui` the dashboard/browser checks (S4C017 reuses S3C014 for the unchanged
+dashboard contract and checks that user-facing text is English), `--report` the continued grader
+report check. The continued S3C015 is the Stage 3 overshoot probe: it expects Stage 4 surfaces to
+be absent, so on a correct Stage 4 build it necessarily FAILs and is recorded N/A (S4-055); pass
+`--skip-overshoot` to exclude it from a Stage 4 run. SKIP is reported explicitly and never counted
+as a pass; exit code is 1 on FAIL.
+
+NOTE: continued S3C015 is the Stage 3 overshoot probe and necessarily FAILs on a Stage 4 build
+(The Stage 4 surfaces are present); requirement S4-055 records it as N/A. It is registered
+unchanged as required. NOTE: `stage-4.md` names no HTTP endpoint for carrying out/failing a plan
+upgrade, so S4C014 models "what a deployment runs" through the scanner's scan channel
+(stage-1 §1 rule 1 and §8) — the only black-box surface for that state.
+
 ## Verdict rules remembered by this seat
 
 - Run the provided checker once and these checks twice on a fresh clean copy of the full named

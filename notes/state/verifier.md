@@ -1,60 +1,101 @@
 # Verifier state
 
 ## Current task
-Stage 3, final verdict on the integrated revision (Work Item 4). Lead's continuation handoff
-(2026-12-20T13:49:01Z) instructed resuming the interrupted post-freeze held-out measurement and
-finishing the final verdict. Integrated revision `e99bb7bedd2b70f8abc9ec9e9f0dfba41031afe0`
-(`main`, parent strategist record `2b831c4`). Branch `verifier/stage-3-final` from `e99bb7b`.
-Result repository `C:\df\dark-factory`; WSL `/mnt/c/df/dark-factory`.
+Stage 4, Work Item 1 — preparation only (no Stage 4 implementation, no Builder handoff). Lead's
+handoff (2026-12-20T14:31:57Z, continued 14:52:24Z) named starting revision
+`7e801659897f00d301d2e594fbead6e02a0e1652` on `main` (Lead notes recording the Stage 3 lock).
+Branch `verifier/stage-4-prep` was created from that revision; only `notes/` changed. Result
+repository `C:\df\dark-factory`; WSL `/mnt/c/df/dark-factory`.
 
-## Verdict
-**FINAL PASS**. Verified revision is the integrated `e99bb7b` product code; the room post names
-the exact final branch-head SHA including the notes commits made for this item. No requirement is
-broken, there are no held-out regressions, and both latency half-limits hold. The previous
-per-request-timeout BLOCKED on `C:\df\spec\stage-1.md:52` was already cleared at the baseline
-PASS `30f6f13` and is confirmed again on the held-out set.
+## Starting identity (verified)
+- HEAD at branch creation: `7e801659897f00d301d2e594fbead6e02a0e1652`.
+- `stage-1/` empty diff vs `20ececc4e6c89833e8900429114b8108131e9431` (stage-1-locked).
+- `stage-2/` empty diff vs `2a3213a1b31375605711bfae55a967d359614d3e` (stage-2-locked).
+- `stage-3/` empty diff vs `8219703876fcdce596c6739c935a66bbdaa86125` (stage-3-locked).
+- No `stage-4/` path in the tree; no product source edited by this seat.
 
-Deciding evidence for this final item:
-- Integration identity: product diff `30f6f13 → e99bb7b` for stage-1..4 empty; stage-1 equals
-  locked `20ececc4`, stage-2 equals locked `2a3213a1`; `stage-3/` has exactly `.dockerignore`,
-  `Dockerfile`, `RUN.md`, `app.py`; no `stage-4/` path. `stage-3/app.py` SHA256
-  `96895146...` matches host and fresh image.
-- Strategist record `2b831c4` (NO CANDIDATE, two-candidate budget unspent) is committed in the
-  integrated revision and present in the room, satisfying the final-PASS precondition. No
-  verifier paired comparison of a candidate is required.
-- Scorer repair `notes/checks/stage3_loss.py::_add_bundles` kept (tune-split `409
-  unknown_release` defect): `self-test` PASS, flagged tune seeds `bad_refs=0/dup_rel=0`, and
-  all 17 validation and 17 held-out quarters byte-identical before and after the repair.
-  Validation and held-out cases are unaffected.
-- Single post-freeze held-out split, run once (4 foreground batches of 5+5+5+2, one case per
-  limited container, incremental per-case JSON; no case relaunched), 17/17 valid, 0 broken,
-  0 regressions: mean difference vs starting policy `705,594,377.176`, SE `98,765,029.963`
-  (mean > 2×SE), mean without best case `659,348,661.0`, largest single loss `4,839,371,361`
-  (case 8, not a regression), all 17 by-kind means positive, verdict BETTER.
-- Held-out latency: 336,359 calls (336,342 normal + 17 reset), 0 timeouts, `over_half=0` on all
-  12 normal endpoints; slowest normal `0.2956 s` (`POST /deployments/:id/scans`, limit 1 s,
-  half-limit 0.5 s); slowest anywhere `2.1336 s` (`POST /_test/reset`, limit 10 s, half-limit
-  5 s). All 17 cases audited (summary, exposures+`via`, `as_of` reads) against the oracle.
-- Raw output: `C:\df\work\s3-final\heldout-full-n17.json` and per-case
-  `C:\df\work\s3-final\heldout-cases\case-{i}.json`; full method in `notes/stage-3-final.md`.
+## Prep status (COMPLETE)
+- `notes/requirements-stage4.md` — Stage 4 registry S4-001…S4-055 written from
+  `C:\df\spec\stage-4.md`, with continued Stage 1-3 requirements, interpretative notes and
+  measurement verdict rules. Statuses `PENDING` (or `N/A` for the Stage 4 overshoot item S4-055).
+- `notes/checks/stage4_checks.py` — reuses the `stage3_checks.py` framework; registers all 43
+  continued S2C*/S3C* checks by reference and adds S4C001–S4C018 from the Stage 4 text. `--list`
+  enumerates 61 checks. Foreground self-tests: `py_compile` OK and `--list` clean (61 checks).
+  Raw output `C:\df\work\checks\s4-prep\s4-list.txt`.
+- `notes/checks/stage4_loss.py` — Stage 4 quarter-loss scorer / starting policy. `self-test`
+  PASS in 9.001 s: generation checked for all 24 kinds at sample size; one medium-size
+  (60 deployments / 60 days, amend-withdraw) Oracle run validated the starting policy, loss
+  5,638,929 (finite), accepted-risk path hit (9 accepted-exposure-days), known/as_of and
+  compare/verdict paths exercised. Bounds MAX_REPLAY_DAYS=20, MAX_HOLDING_SCAN=400,
+  MAX_CLOSING_BUDGET=12. Raw output `C:\df\work\loss\s4-selftest.txt`.
+- `notes/stage-4-contract.md` — grader contract from harness source (cli/plugin/report/
+  docker_driver, conftest/world_4/stage_4 sample), reconciled with the observed facts.
+- `notes/checks/README.md` — Stage 4 section with exact commands and option semantics.
+- `notes/usage/verifier.md` — prep work log with model/token note.
+- Validation and held-out splits remain unspent: validation reserved for the Builder baseline,
+  the single held-out set for the one post-freeze final run.
 
-Baseline-PASS evidence at `30f6f13` / `220d19c` is referenced, not re-run on unchanged product
-code: checker `s3-vbl2` completed (stages 1/2/3 pass, claimed stage 3), own checks 43/43 twice,
-17-kind validation comparison and full-volume timing.
+## Grader contract summary (for the Builder handoff)
+- **Build context.** `--repo … --stage 4` selects `<repo>/stage-4/`; `Dockerfile` + `RUN.md`
+  required in the folder (or `<folder>/service`). `docker build` 1,800 s timeout, network only
+  during build. `stage-4/` is copied from locked `stage-3/` and extended; the three locked
+  folders stay byte-identical. Image must keep dependencies; listen on `0.0.0.0:${PORT}`.
+- **Suites.** `stages = [s in 1..4]` all run against the stage-4 service with
+  `implementation_stage=4`; only `test_sample.py` ships for stage 4. A suite passes only on
+  pytest exit 0 plus `complete_counts()` (collected>0, all passed, zero fail/error/skip/deselect/
+  xfail). Folder claims stage on every cumulative suite ≥ 50% (`PASS_BAR=0.5`). Suite timeout
+  3,600 s (timeout = error, never pass).
+- **Previous stage.** For stage 4 the upgrade source is locked `stage-3/` (`8219703`) on the
+  same internal network via `--previous-base-url`; isolated mode rejects an external one.
+  `POST /_test/import` must accept a stage-3 export (`GET /_test/export`), continue the quarter,
+  repeat completed responses, and enforce the scan `stale_time` floor and `known` floor after
+  import.
+- **Stage 4 surfaces (graded, beyond the sample).** amendments and withdrawals (feed,
+  Idempotency-Key, `409 withdrawn`, `amended_day`/`withdrawn_day`), late exploits with `since`
+  (`422` outside 0..day, `409 before_publication`), by-moment exposures (last scan and last
+  amendment up to the moment, `opened_day`, severity on the day read for `fix_by`), late scans
+  (up to 14 days, `409 stale_time`, change only until the later scan, `last_scan_day` highest),
+  `known` with `as_of` (`422` checked after `as_of`, reconstruct day `as_of` as known at end of
+  `known`), acceptances (`from`/`until`, `accepted_until`, zero weight, no overdue, ignored by
+  rule 4 on the plan day), failed upgrades (deployment keeps its version; scanner reports a
+  change only when there is one), and the Stage 4 starting policy (Stage 3 policy with exposures
+  accepted on the plan day left off the list). No Stage 5 concept — Stage 4 is the final stage.
+- **No overshoot probe.** `probe_stage()` computes `"5"` for a stage-4 folder but returns
+  `None` (no Stage 5), so no overshoot probe runs and `overshoot` stays `null`. Continued S3C015
+  expects Stage 4 surfaces absent and necessarily FAILs on a correct build; recorded N/A
+  (S4-055) and excluded with `--skip-overshoot`.
+- **Restart.** `exposure` is in the harness `KILLED` set: a control-dir `restart-<id>.request`
+  triggers `docker restart --signal KILL` with no shutdown chance. All state (amendments,
+  withdrawals, late scans, acceptances, idempotency responses, import) survives from the
+  service's own disk.
+- **Limits.** 1 s per request, 10 s for reset/import, 60 s to first healthy response, 3,600 s
+  per suite; 2 vCPU / 3 GiB; up to 20 teams / 300 deployments / 100 packages / 3,000 releases /
+  600 advisories / 30 packages per deployment / 180 days. All Stage 1-3 limits continue.
+- **Exact checker command** (fresh `RUN_ID` per run):
+  `wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/darkfactory/starfield && .venv/bin/python -m harness run --track exposure --repo /mnt/c/df/dark-factory --stage 4 --mode isolated --out /mnt/c/df/work/checks/s4-RUN_ID'`
+- **Our check command:** `python notes/checks/stage4_checks.py --base-url http://svc:8080
+  --repo /mnt/c/df/dark-factory --report <report.json> --previous-base-url http://stage3:8080
+  --skip-s2-import --skip-overshoot --control-dir /out/control --heavy --ui
+  --ui-out /mnt/c/df/work/s4-ui --out /mnt/c/df/work/own/s4-own-final.json`.
+  `--previous-base-url` must be a locked stage-3 service for S4C015/S4C016; `--skip-s2-import`
+  excludes continued S3C011 (which needs a locked stage-2 export). `--heavy` enables S4C018
+  timing, `--control-dir` the SIGKILL watchers, `--ui` the browser checks, `--report` the
+  grader-report check. SKIP never counts as a pass; exit 1 on FAIL.
+- **Report acceptance.** Only `state: completed`, schema 2, for the exact full SHA and stage;
+  a running/interrupted/error or missing-report is NOT RUN.
 
-## Branch and files
-Branch `verifier/stage-3-final` from `e99bb7b`; only `notes/` changed. No `stage-1/`, `stage-2/`,
-`stage-3/` or `stage-4/` product source was edited. `git diff --stat 30f6f13 <final-sha> --
-stage-1 stage-2 stage-3 stage-4` is empty; locked folders are unchanged.
-
-- `notes/state/verifier.md` — this state.
-- `notes/usage/verifier.md` — usage record, including this item.
-- `notes/stage-3-final.md` — final held-out evidence, commands and verdict.
-- `notes/checks/stage3_loss.py` — retained scorer repair (notes only).
+## Decisions and boundaries
+- Prep only. No Stage 4 product source created or changed; no candidate or grader run requested
+  in this item; validation and held-out splits remain unspent for the Builder baseline and the
+  single post-freeze final run respectively.
+- Scorer self-tests used only small tune/synthetic seeds (sample, plus one medium run); no
+  validation/held-out cases and no service contacted. Raw output stays under `C:\df\work`,
+  never inside the result repository. No containers were started.
 
 ## Open items
-- None. Held-out split is spent; final verdict posted.
+- None within this work item. Commit the prep notes/checks on `verifier/stage-4-prep`, post
+  `prep done` with the full SHA tagging `@azovbp/lead`, read the room back, end the turn.
 
 ## Next action
-None for this stage. Lead fast-forwards `main`, tags `stage-3-locked`, verifies hashes, then opens
-Stage 4. On a new work item, re-read this file and `git log` first.
+Wait for Lead to merge prep and send the Stage 4 implementation handoff to Builder. On a new work
+item, re-read this file and `git log` first.

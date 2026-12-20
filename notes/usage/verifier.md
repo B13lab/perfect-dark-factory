@@ -329,3 +329,30 @@
   ready for `main` fast-forward and `stage-3-locked` tag.
 - Cleanup: containers `s3h-1..s3h-5` and the earlier `v3f-s3` removed; no held-out processes left.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 1 — prep registry, checks, scorer and contract (complete)
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff named starting revision
+  `7e801659897f00d301d2e594fbead6e02a0e1652`; branch `verifier/stage-4-prep` created from it.
+  Only `notes/` changed; no `stage-1/`, `stage-2/`, `stage-3/` or `stage-4/` product source touched.
+- Starting identity confirmed: stage-1/ = `20ececc4`, stage-2/ = `2a3213a1`, stage-3/ =
+  `8219703` with empty diffs; no `stage-4/` path.
+- Read `C:\df\spec\stage-4.md` in full plus stages 1-3 for cross-references; wrote
+  `notes/requirements-stage4.md` (S4-001…S4-055) and a first-pass `notes/stage-4-contract.md`
+  from the Stage 1-3 contracts and the Stage 4 text, then reconciled against the harness source
+  read in WSL (`cli.py`, `plugin.py`, `report.py`, `docker_driver.py`, `conftest.py`,
+  `world_4.py`, `stage_4/test_sample.py`): cumulative suites 1-4, stage-3 previous service,
+  50% PASS_BAR, no Stage 5 overshoot probe, 1 s/10 s/60 s timeouts, and the exact report schema.
+- Artifacts completed: `notes/checks/stage4_checks.py` (43 continued S2C*/S3C* checks by
+  reference + S4C001–S4C018; `--list` = 61) and `notes/checks/stage4_loss.py` (Stage 4
+  quarter-loss scorer and starting policy). Foreground self-tests all PASS: `py_compile` OK,
+  `--list` 61 checks, `stage4_loss.py self-test` PASS in 9.001 s (all 24 kinds at sample size;
+  a medium 60-deploy/60-day Oracle run validated the starting policy, loss 5,638,929, accepted
+  path hit; bounds 20/400/12). Raw output under `C:\df\work` (s4-list.txt, s4-selftest.txt).
+  Validation and held-out splits stay unspent; no service contacted, no containers started.
+- Grader contract recorded in `notes/stage-4-contract.md`: cumulative suites 1-4, locked
+  stage-3 previous-service import with scan/`known` floors, 50% PASS_BAR, no Stage 5 overshoot
+  probe, 1 s/10 s/60 s/3,600 s timeouts, exact report schema. Builder surfaces: amendment/
+  withdrawal/late-exploit, by-moment exposure, late scan, known, acceptance, failed upgrade,
+  Stage 4 starting policy.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
