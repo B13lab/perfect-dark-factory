@@ -13,8 +13,8 @@ Stage 3 (prep handoff next). Stages 1 and 2 are locked.
 
 ## Open - Stage 3
 - Read `stage-3.md` in full (done after Stage 2 lock).
-- Verifier Stage 3 prep: extend requirements registry and checks/scorer, grader contract (stage 1-3 suites, stage-4 overshoot probe).
-- Then Builder copies `stage-2/` to `stage-3/` and extends it; Verifier baseline verdict; Strategist record (Stage 3 budget: at most two candidates); Verifier final verdict; lead lock `stage-3-locked`.
+- Verifier Stage 3 prep done at `d24bbb239e630a7098a24af7230fef3232b95c71`: `notes/requirements-stage3.md` (S3-001..S3-044), `notes/checks/stage3_checks.py` (43 checks incl. continued S2C* plus S3C001-S3C015), `notes/checks/stage3_loss.py` (self-test PASS at full volume for 17 kinds, tractability bounds recorded), `notes/stage-3-contract.md`; merged fast-forward into main. (Verifier room post not visible due inbox cap; state/commit confirms prep done.)
+- Builder to copy `stage-2/` to `stage-3/` and extend it; then Verifier baseline verdict; Strategist record (Stage 3 budget: at most two candidates); Verifier final verdict; lead lock `stage-3-locked`.
 
 ## Decisions
 - Stages strictly in order; open next stage spec only after previous stage locked on main.
