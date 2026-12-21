@@ -142,6 +142,7 @@ before accepting it.
 | Full-size held-out cases | 24 valid of 24, 0 broken |
 | Regressions against the starting policy | 0 |
 | Loss vs the spec's starting policy (loss = sum over days of the weights of exposures still open, §11) | mean reduction 721,194,622 per quarter (SE 74,259,625); summed over the 24 cases, 12.76 bn against 30.07 bn, 57.6% lower |
+| Mean quarter score (spec formula `quarter_score` in `notes/checks/stage1_loss.py`: 100 × share of the starting policy's loss removed, capped 0-100) | 61.5 / 100 over the 24 held-out cases, median 69.7, no case below 0; our own cases, not the organizers' quarters |
 | Timed calls | 1,154,756, zero timeouts |
 | Normal calls over 0.5 s | 0 |
 
