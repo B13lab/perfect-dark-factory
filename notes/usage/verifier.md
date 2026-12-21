@@ -444,3 +444,33 @@
   `POST /plans` 0.7386 s (>0.5 s half-limit) on full-size held-out case 8, 7 over-half calls.
 - Containers started for this item removed; verdict posted tagging `@azovbp/lead` and read back.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 3 (take 3) — fresh baseline verdict on Builder's e721f09
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Session restored in a new conversation; Lead handoff
+  at 2026-12-20T23:2xZ named revision `e721f09e2db317e2b0d14eca4efe0a146b9e74d5` on
+  `builder/stage-4-latency2`. Branch `verifier/stage-4-baseline3` cut from it; no product source
+  touched; clean clone/measurement tree `C:\df\work\s4-baseline3`.
+- Integrity: empty diff vs `e721f09` for stage-1..4; locked stage-1/2/3 diffs empty; stage-4 tracked
+  files exactly `.dockerignore Dockerfile RUN.md app.py`; no stage-5 path. `notes/checks/` needed no
+  repair (prior 409-unpack and S2C021 restatement retained).
+- Official checker once (`s4-verifier-wi3b3-r1`, run id `4d1cc66ed6d5469a9829aa1dc04e02f3`):
+  completed, schema 2, exact SHA, stages 1/2/3/4 pass (8/12/6/6), claimed 4, overshoot null.
+- Own checks twice (`run_own.sh 1|2`, fresh limited stage-4 + locked stage-3 previous,
+  `--skip-s2-import --skip-overshoot --heavy --ui --control-dir --report`): 59 PASS / 0 FAIL / 0 SKIP
+  each, identical; S3C013 slowest 0.174/0.183 s; S4C018 slowest normal 0.168/0.112 s, reset
+  0.011/0.008 s, import 0.897/0.829 s; desktop+phone screenshots inspected, no defects.
+- Independent validation: all 24 full-size `stage2-validation` kinds played with per-request timing
+  via `timing_play.py` in 4-case foreground chunks (`run_chunk.sh`); 24/24 valid, 0 broken, every
+  loss and quarter byte identical to `s4-baseline2`; mean gain 918,562,037, SE 81,384,003, no
+  regressions; slowest normal 0.320 s; max reset 1.67 s; 282,244 requests. Held-out UNRUN.
+- Builder's 7.147 s reset investigated and NOT reproduced: `reset_stress.py` 15 resets on loaded
+  container max 1.4568 s, fresh container max 1.4903 s, all 204, 0 over 5 s.
+- **BLOCKED** on a reproducible full-volume `POST /plans` latency on generated `max-volume` tune
+  seeds: seed 111 max 0.6515/0.5931/0.8011/0.7673 s across four plays (slowest 0.8011 s, 2–4 calls
+  over 0.5 s per play, days 129–130), seed 333 0.5127 s; quoted line
+  `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
+  (`C:\df\spec\stage-1.md:52`) with the full-volume half-limit standard. Raw `diag\`, `stress\`.
+- Containers started for this item (`vwi3b3-s4`, `vwi3b3-s3`, `vwi3b3-timing`) removed; own-check
+  containers removed by `run_own.sh`. Verdict posted tagging `@azovbp/lead` and read back.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

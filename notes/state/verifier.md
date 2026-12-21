@@ -1,102 +1,76 @@
 # Verifier state
 
-## Current task (Stage 4, Work Item 5 — final verdict: BLOCKED)
+## Current task (Stage 4, Work Item 3 fresh baseline, take 3 — verdict: BLOCKED)
 
-Lead handoff arrived 2026-12-20T19:19:49Z. Integrated revision verified:
-`f6678ab533b92d17729b813425cf1675cf6cc4f7` on `main`. Working branch `verifier/stage-4-final`.
-Frozen measurement SHA `98f140e18afa71cbeddaca204a4b1de0245e4d3b`; final branch head is the
-notes-only commit of this record and the scorer repair. Product code is byte-identical to the
-baseline-PASS revision `30be349fbd929c801023d13fd747536177153828`.
+Lead handoff named Builder revision `e721f09e2db317e2b0d14eca4efe0a146b9e74d5` on
+`builder/stage-4-latency2` (the second latency-fix attempt). Branch `verifier/stage-4-baseline3`
+cut from that SHA; product byte-identical to it, only `notes/` edited by this seat. Measurement
+clone `C:\df\work\s4-baseline3\repo`, built as the grader builds (`--cpus 2 --memory 3g`).
 
-**Verdict: BLOCKED** (latency on the held-out split). Requirement broken:
-`| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
-(`C:\df\spec\stage-1.md:52`), applied with the operator's full-volume half-limit standard.
-Deciding output: `POST /plans` slowest normal `0.7386 s` on full-size held-out case 8
-(`null-ranges`), `over_half = 7` (6 plans, 1 exposures at `0.5752 s`), replay `0.6998 s`.
-Quality is BETTER: 24/24 valid, 0 broken, 0 regressions, mean difference `721,194,622.375`,
-SE `74,259,624.734` (mean > 2×SE), mean without best `689,197,960.13`. Official checker
-`s4-verifier-wi5-final` completed schema 2 for the exact frozen SHA, stages 1-4 pass,
-claimed 4, overshoot null. Full record: `notes/stage-4-final.md`.
+**Verdict: BLOCKED** — reproducible full-volume `POST /plans` latency above the half-limit on
+generated `max-volume` tune seeds. Requirement broken, quoted verbatim from
+`C:\df\spec\stage-1.md:52`:
 
-### Measurements completed
+> `| Per-request timeout | 1 s (10 s for POST /_test/reset and POST /_test/import) |`
 
-- Checker once from clean clone at frozen SHA: `C:\df\work\checks\s4-verifier-wi5-final\report.json`.
-- Held-out once, n=24 full size, one case per kind, single limited container sequential run;
-  aggregate `C:\df\work\s4-final\heldout-full-n24.json`, per-case `heldout-cases\case-{i}.json`.
-- Scorer defect found and repaired in `notes/checks/stage4_loss.py` (acceptance 409 unpack);
-  self-test PASS after, quarter bytes unchanged. Raw notes in `C:\df\work\s4-final\`.
-- Disclosures recorded in `notes/stage-4-final.md`: two discarded parallel attempts (no valid
-  cases), case 2 replayed after the tool repair, case 8 inadvertently replayed during a
-  latency diagnostic with identical loss numbers and reproduced latency.
-- Containers started for this item are to be removed before the final room post.
+applied with the operator/Lead full-volume half-limit standard (normal endpoint ≤ 0.5 s at the
+largest stated volume; reset/import ≤ 5 s).
 
-## Prior item (Stage 4, Work Item 3 — BASELINE PASS)
+Deciding output:
+- Full-size `max-volume` tune seed 111 (300 deployments / 20 teams / 100 packages / 3,000 releases /
+  600 advisories / 180 days, strict 1 s / 10 s client timeouts), whole 180-day period on one limited
+  container, every request timed: `POST /plans` max **0.7673 s** at day 129 with 2 plans over 0.5 s
+  (days 129/130). Three further plays of the same seed: **0.6515 s** (day 130), **0.5931 s** (day 130),
+  **0.8011 s** (day 130, 4 calls over 0.5 s) — slowest observed **0.8011 s**, reproducible on a
+  reaped/restarted and a fresh container. Max-volume tune seed 333: **0.5127 s**, 1 plan over 0.5 s.
+  Seed 111 days 124–133 contain only ordinary releases/advisories/scans/changes — no amendments,
+  withdrawals, late scans or acceptances — so this is cumulative state-dependent cost, not a
+  special event. Raw: `C:\df\work\s4-baseline3\diag\diag-max-volume-111.json`, `stress\`.
+- All 24 validation plays pass (slowest normal endpoint 0.320 s), and the prior held-out BLOCKED
+  case 8 (`null-ranges`) now measures 0.297 s — the fix reduced those paths, but a general
+  seed-dependent plan path still exceeds the half-limit at full volume.
 
-Baseline verdict on committed latency fix `30be349fbd929c801023d13fd747536177153828`
-(branch `builder/stage-4-latency`, parent `1a8cc959…`), accepted at `f122017`. Branch
-`verifier/stage-4-baseline2` cut from that SHA; only `notes/` edited.
+Supporting evidence (all pass):
+- Official checker once: `s4-verifier-wi3b3-r1`, run id `4d1cc66ed6d5469a9829aa1dc04e02f3`;
+  `state=completed`, schema 2, revision `e721f09…`, stages 1–4 pass (8/12/6/6), claimed 4,
+  overshoot null. `C:\df\work\checks\s4-verifier-wi3b3-r1\report.json`.
+- Own checks twice from the fresh clone with locked stage-3 previous, `--skip-s2-import
+  --skip-overshoot --heavy --ui --control-dir --report`: **59 PASS / 0 FAIL / 0 SKIP** both runs,
+  identical. S3C013 slowest 0.174/0.183 s; S4C018 slowest normal 0.168/0.112 s, reset 0.011/0.008 s,
+  import 0.897/0.829 s; SIGKILL restart, stage-3 import floors, desktop+phone dashboard screenshots
+  inspected — no visible, readability, layout, contrast or state defects.
+- Validation: all 24 full-size kinds (`stage2-validation`, indices 0–23) 24/24 valid, 0 broken;
+  every candidate/start loss **and quarter bytes** identical to `s4-baseline2`; mean gain
+  918,562,037, SE 81,384,003 (mean > 2×SE), mean without best 891,813,691, 0 regressions;
+  282,244 requests; no normal endpoint over 0.5 s. Raw `C:\df\work\s4-baseline3\timing\`.
+- Builder's reported 7.147 s reset did **not** reproduce: dedicated `reset_stress.py` 15 resets on
+  the loaded container max 1.4568 s, fresh-container run max 1.4903 s, all 204, 0 over 5 s; max
+  reset across the 24 validation plays 1.67 s; S4C018 reset 0.008–0.011 s. Recorded as a NOTE,
+  not a second BLOCKED.
+- Held-out split **UNRUN** on this revision — Lead reserves it for the final re-measurement once a
+  fixed revision passes baseline.
 
-- Checker once: `s4-verifier-wi3b-r1`, run id `9b3abf8f9e834718a85c470d0370315b`, built from
-  a standalone clean clone at the full SHA. `state=completed`, schema 2, `revision=30be349…`,
-  stages 1-4 PASS (8/12/6/6), `claimed_stage 4`, `overshoot null`.
-- Own checks twice: repaired inherited S2C021 in `stage4_checks.py` and documented it. Both
-  runs from the clean clone: **59 PASS / 0 FAIL / 0 SKIP each**, identical.
-- Latency BLOCKED fixed there: full 180-day plays at full volume; slowest normal endpoint
-  0.292 s (`POST /plans`), reset max 2.073 s, import 0.880 s, zero normal requests over 1 s.
-- Quality: all 24 full-size validation kinds valid, per-case losses identical to the previous
-  baseline; mean gain 918,562,037, SE 81,384,003, no regressions. Held-out was UNRUN then.
-- Raw output: `C:\df\work\s4-baseline2\`; checker `C:\df\work\checks\s4-verifier-wi3b-r1\`.
+## Prior items (referenced, not rerun)
 
-## Starting identity (verified)
-
-- HEAD at branch creation: `7e801659897f00d301d2e594fbead6e02a0e1652`.
-- `stage-1/` empty diff vs `20ececc4…`; `stage-2/` vs `2a3213a1…`; `stage-3/` vs
-  `8219703…`. No `stage-4/` path existed then; no product source edited by this seat.
-
-## Grader contract summary (for the handoff)
-
-- **Build context.** `--repo … --stage 4` selects `<repo>/stage-4/`; `Dockerfile` + `RUN.md`
-  required. `docker build` 1,800 s timeout, network only during build. Listen on
-  `0.0.0.0:${PORT}`. Locked stage-1/2/3 stay byte-identical.
-- **Suites.** stages 1-4 all run against the stage-4 service with `implementation_stage=4`;
-  only `test_sample.py` ships for stage 4. Suite passes on pytest exit 0 plus
-  `complete_counts()`; folder claims stage on every cumulative suite >= 50%. Suite timeout
-  3,600 s.
-- **Previous stage.** Upgrade source is locked `stage-3/` (`8219703`) on the same internal
-  network via `--previous-base-url`; `POST /_test/import` accepts a stage-3 export, continues
-  the quarter, repeats completed responses, and enforces the scan `stale_time` and `known`
-  floors after import.
-- **Stage 4 surfaces (graded).** amendments/withdrawals, late exploits with `since`, by-moment
-  exposures, late scans, `known`/`as_of`, acceptances, failed upgrades, stage-3 import, and the
-  Stage 4 starting policy. No Stage 5.
-- **No overshoot probe.** `probe_stage()` returns `None` for a stage-4 folder; `overshoot`
-  stays `null`. Continued S3C015 necessarily fails on a correct build; recorded N/A (S4-055)
-  and excluded with `--skip-overshoot`.
-- **Restart.** `exposure` is in the harness `KILLED` set; a control-dir `restart-<id>.request`
-  triggers `docker restart --signal KILL`. State survives from the service's own disk.
-- **Limits.** 1 s per request, 10 s for reset/import, 60 s to first healthy response, 3,600 s
-  per suite; 2 vCPU / 3 GiB; up to 20 teams / 300 deployments / 100 packages / 3,000 releases
-  / 600 advisories / 30 packages per deployment / 180 days.
-- **Exact checker command** (fresh `RUN_ID` per run):
-  `wsl -d Ubuntu-24.04 -e bash -lc 'cd ~/darkfactory/starfield && .venv/bin/python -m harness run --track exposure --repo /mnt/c/df/work/s4-final/repo --stage 4 --mode isolated --out /mnt/c/df/work/checks/s4-RUN_ID'`
-- **Report acceptance.** Only `state: completed`, schema 2, for the exact full SHA and stage 4;
-  a running/interrupted/error or missing report is NOT RUN.
+- Stage 4 WI5 FINAL BLOCKED at `23bc814` (product `30be349`) on held-out `POST /plans` 0.7386 s;
+  quality BETTER (mean 721,194,622.375, SE 74,259,624.734). Full record `notes/stage-4-final.md`.
+- Stage 4 WI3 baseline PASS at `f122017` on `30be349`; `s4-verifier-wi3b-r1`, own 59/59 twice.
+- Stage 1–3 locked at `20ececc4`, `2a3213a1`, `82197038`.
 
 ## Decisions and boundaries
 
-- No Stage 4 product source created or changed by this seat. Held-out was spent by Work Item 5
-  (with the disclosed replays); it is not run again. No Stage 5 exists, so no overshoot probe.
-- Raw output stays under `C:\df\work`, never inside the result repository.
+- No product source created or edited by this seat; `git diff --stat e721f09 <final> -- stage-1
+  stage-2 stage-3 stage-4` is empty; locked folders byte-identical; stage-4 files exactly
+  `.dockerignore Dockerfile RUN.md app.py`; no stage-5 path.
+- `notes/checks/` needed no repair for this item (prior 409-unpack and S2C021 restatement retained).
+- Raw output stays under `C:\df\work`; never inside the repository.
 
 ## Open items
 
-- Lead decides how to handle the BLOCKED latency finding; Stage 4 is not ready to lock. No
-  further Verifier work is pending in this room without a new handoff.
+- Lead to dispatch Builder a further general latency fix for the reproducible full-volume
+  `POST /plans` path (seed-dependent, ~day 129–130 on max-volume full-size quarters).
 
 ## Next action
 
-Remove all containers started for this item, then post the BLOCKED verdict to the room tagging
-`@azovbp/lead` with the final branch-head SHA, the checker report revision, held-out n and
-run-once disclosures, the exact numbers, the quoted requirement line and raw paths. Read the
-room back once to confirm the post, then end the turn. Do not restart; the Lead opens the next
-item in a new conversation.
+None for this seat: verdict posted and read back, containers removed, turn ends. Lead opens the
+next item in a new conversation.
