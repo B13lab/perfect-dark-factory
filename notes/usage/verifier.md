@@ -510,3 +510,25 @@
   Branch `verifier/stage-4-final2` cut from it; notes-only; measurement tree `C:\df\work\s4-final2`.
 - Pre-freeze prep commit fixes the SHA that the official checker and the single held-out run use.
   Awaiting measurement results; token/time/spend figures are not metered by this runtime.
+
+## Stage 4, Work Item 5 take 2 — FINAL verdict: PASS
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff named integrated revision
+  `6f17c2c6f55d0210e6e697419768d78a97af9e0f` (product byte-identical to 4bcd711); branch
+  `verifier/stage-4-final2`; pre-freeze prep commit `8990c20ecd10d314f8cba92e80bffc2e37f333f7`
+  fixed the SHA for both the checker and held-out. No product source touched; tree `C:\df\work\s4-final2`.
+- Frozen identity: product diff 4bcd711..8990c20 empty, locked stage-1/2/3 diffs empty, stage-4 files
+  exactly `.dockerignore Dockerfile RUN.md app.py`, no stage-5, Strategist record 31b7e89 + addendum
+  a62ec58 (NO CANDIDATE) present, scorer self-test PASS.
+- Official checker once: `s4-verifier-wi5b-final`, completed, schema 2, exact frozen revision, stages
+  1/2/3/4 pass, claimed 4, overshoot null, run_id d054b7107d9d46979b72df6ddf619ea2.
+- Held-out re-measurement: n=24 full size, audit=True, one case per kind, each run once on one 2 CPU /
+  3 GiB container; 24/24 valid, 0 broken, 0 regressions, mean 721,194,622.375 SE 74,259,624.734,
+  mean without best 689,197,960.13, all 24 kinds positive; per-case losses identical to prior
+  held-out 30be349 run (24 MATCH). Slowest normal 0.3718 s GET /exposures case 8, POST /plans max
+  0.3453 s, zero normal over 0.5 s, zero timeouts, reset max 2.0298 s; 1,154,756 calls timed.
+- Disclosures: WSL reaped container between batches; restarted before cases 19 and 22, both valid on
+  their single attempt; no case relaunched or discarded. Held-out spent, two runs total across the
+  stage, no tuning to held-out losses.
+- FINAL PASS posted tagging `@azovbp/lead`; container `s4final2-solo` removed.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.

@@ -1,13 +1,42 @@
 # Verifier state
 
-## Current task (Stage 4, Work Item 5 take 2 — FINAL verdict, in progress)
+## Current task (Stage 4, Work Item 5 take 2 — FINAL verdict: PASS)
 
 Lead handoff named integrated revision `6f17c2c6f55d0210e6e697419768d78a97af9e0f` on `main`
 (product byte-identical to latency fix 3 `4bcd711`), with the Stage 4 Strategist record `31b7e89`
 and addendum `a62ec58` (NO CANDIDATE, two-candidate budget unspent) and the baseline take-4 PASS at
-`37df6f9`. Branch `verifier/stage-4-final2` cut from `6f17c2c`; no product source touched.
-Measurement tree `C:\df\work\s4-final2`. This section will be completed with the final record after
-the frozen-SHA checker and the single post-freeze held-out re-measurement (n=24, full size, once).
+`37df6f9`. Branch `verifier/stage-4-final2`; pre-freeze prep commit froze
+`8990c20ecd10d314f8cba92e80bffc2e37f333f7`. No product source touched; measurement tree
+`C:\df\work\s4-final2`. Product diff vs `4bcd711` empty; locked folders byte-identical; stage-4
+tracked files exactly `.dockerignore Dockerfile RUN.md app.py`; no stage-5 path.
+
+**Verdict: PASS (final)** — no requirement broken; held-out quality BETTER with 0 regressions and
+all latency half-limits met. Requirement R015, quoted verbatim from `C:\df\spec\stage-1.md:52`:
+
+> `| Per-request timeout | 1 s (10 s for `POST /_test/reset` and `POST /_test/import`) |`
+
+Deciding evidence:
+- Official checker once at frozen SHA: `s4-verifier-wi5b-final`, `state=completed`, schema 2,
+  `run_id d054b7107d9d46979b72df6ddf619ea2`, revision `8990c20…`, stages 1/2/3/4 pass, claimed 4,
+  overshoot null.
+- Single post-freeze held-out re-measurement n=24 full size, `audit=True`, each case run once:
+  24/24 valid, 0 broken, 0 regressions, all 24 kind means positive (smallest `publication-open`
+  290,726); mean difference 721,194,622.375, SE 74,259,624.734 (mean > 2×SE); mean without best
+  689,197,960.13; best case `max-volume-heldout-9`; largest single loss 4,983,516,631 (case 8).
+  Per-case losses identical to the prior held-out run on `30be349` (24 MATCH, 0 DIFF).
+- Held-out latency: slowest normal endpoint 0.3718 s (`GET /exposures` case 8), `POST /plans` max
+  0.3453 s, zero normal over 0.5 s / 1 s, zero timeouts; slowest reset 2.0298 s (<5 s) across
+  1,154,756 timed calls. The prior BLOCKED case-8 readings (0.7386 s plans, 0.5752 s exposures)
+  are cleared. No marginal >0.5 s reading appeared, so no repeat/attribution run was needed.
+- Disclosures: WSL reaped the container between batches; it was restarted before cases 19 and 22,
+  both of which produced valid results on their single attempt; no case relaunched or discarded.
+  Held-out is spent by this item and will not be run again; two held-out runs total across the stage
+  (prior `23bc814`/`30be349` BLOCKED, this one `8990c20`/`4bcd711` PASS), both disclosed, no tuning
+  to held-out loss values.
+- Full record `notes/stage-4-final2.md`; raw `C:\df\work\s4-final2\heldout-cases\`,
+  `heldout-full-n24.json`, `logs\`, and `C:\df\work\checks\s4-verifier-wi5b-final\report.json`.
+
+## Prior item (Stage 4, Work Item 3 fresh baseline, take 4 — verdict: PASS)
 
 ## Prior item (Stage 4, Work Item 3 fresh baseline, take 4 — verdict: PASS)
 
@@ -69,15 +98,15 @@ Deciding evidence (all from the fresh clone at `4bcd711`):
   `.dockerignore Dockerfile RUN.md app.py`; no stage-5 path.
 - `notes/checks/` needed no repair for this item (prior 409-unpack and S2C021 restatement retained).
 - Raw output stays under `C:\df\work`; never inside the repository.
-- Held-out split remains UNRUN on this revision; reserved for the final re-measurement after a fixed
-  revision passes baseline, per `notes/decisions.md`.
+- Held-out was run exactly once on this fixed revision by this item and is now spent; it will not be
+  run again. Two held-out runs total across the stage, both disclosed, no tuning to held-out losses.
+- Did not push, merge or tag; the Lead fast-forwards `main`, tags `stage-4-locked`, verifies hashes
+  and issues the final report.
 
 ## Open items
 
-- Lead to confirm the Stage 4 Strategist record still applies and request the final verdict
-  (single post-freeze held-out re-measurement on this fixed revision, two runs total disclosed).
+- None for this seat. Stage 4 final verdict is PASS; Lead to lock stage-4 and post the final report.
 
 ## Next action
 
-None for this seat: baseline PASS posted and read back, containers removed, turn ends. Lead opens the
-final-verdict handoff in a new conversation.
+None for this seat: final PASS is posted and read back, container removed, turn ends.
