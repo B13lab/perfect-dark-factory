@@ -11,19 +11,21 @@ Team Perfect · track `exposure` · submitted run: room `dark-factory-r5`
 | Official harness on that revision | `harness run --stage 4 --mode isolated` on a clean clone: stages 1-4 pass, "claimed stage: 4 on the shipped checks" (shipped checks are a portion of the judging tests) |
 | Human input | one human dispatch in Band (19.12 23:14 Kyiv); no follow-up instructions in the room. A team member changed Reserve's local permissions during stage 3; Reserve was not invoked again after the change (see Failures and disclosures) |
 | Seats | 5 (Lead, Builder, Verifier, Strategist, Reserve) |
-| Wall-clock time, dispatch to final report | 32 h 17 min |
+| Wall-clock time, dispatch to the last seat entry in the room | 32 h 17 min (the Lead's final report itself was posted at 32 h 13 min) |
 | Stage 3 validation kinds with identical losses after the latency fix | 17/17 |
 | Stage 4 held-out cases valid, regressions | 24/24, 0 |
 | Builder resumed by the Lead after idle reaping (stage 4) | 2 |
 | Slowest normal endpoint, final stage-4 validation (our own measurement) | 0.3718 s over 1,154,756 timed calls |
 
-`main` is one Lead notes commit past `stage-4-locked`, touching three files (`notes/decisions.md`,
-`notes/state/lead.md`, `notes/usage/lead.md`). The code of all four stage folders is identical
-on both.
+After `stage-4-locked`, `main` has one Lead notes commit from the run (`709a3b1`, touching
+`notes/decisions.md`, `notes/state/lead.md`, `notes/usage/lead.md`) and then the team's
+post-run submission commits, which add or edit only `README.md`, `FACTORY.md`, `room.json` and
+`usage.json`. The code of all four stage folders is identical on `stage-4-locked` and `main`.
 
 **The review that mattered most.** On stage 4 the shipped checker passed the Builder's first
 revision (stages 1-4 pass). The Verifier still blocked it: at full stated volume, late-period
-`POST /plans` took 0.81-0.99 s, within 0.2 s of the 1 s per-request timeout. It took three
+`POST /plans` took 0.79-0.91 s on days 165-179 (max 0.989 s) and 0.81-0.82 s on days 180-182,
+within 0.2 s of the 1 s per-request timeout. It took three
 Builder revisions and three more Verifier verdicts to get the final revision to a slowest normal
 call of 0.3718 s with plan results identical case by case. The same pattern on stage 3 caught
 calls that actually broke the 1 s limit (up to 2.586 s).
@@ -91,13 +93,14 @@ Design choices and why:
 | Seat | Commits | Room messages | Tool calls |
 |---|---:|---:|---:|
 | Lead | 23 | 53 | 1,139 |
-| Builder | 9 | 22 | 1,141 |
+| Builder | 8 | 22 | 1,141 |
 | Verifier | 31 | 48 | 2,366 |
-| Strategist | 7 | 13 | 328 |
+| Strategist | 8 | 13 | 328 |
 | Reserve | 0 | 2 | 0 |
 
-Commits are counted by the seat prefix in the commit subject (all seats commit under one Git
-identity); messages and tool calls come from the room log.
+All seats commit under one Git identity, so commits are attributed by the seat named in the
+commit subject. `6cb24d7` (`stage-2: ... (strategist Stage 2 candidate)`) is the Strategist's,
+announced in the room as `8320f202`. Messages and tool calls come from the room log.
 
 ## Timeline (Kyiv time, UTC+2)
 
@@ -110,7 +113,8 @@ Lock times are the moment `main` was fast-forwarded to the final PASS revision (
 | Stage 2 locked | 20.12 04:44 | 2 h 54 min |
 | Stage 3 locked | 20.12 16:30 | 11 h 46 min |
 | Stage 4 locked | 21.12 07:26 | 14 h 56 min |
-| Lead final report | 21.12 07:31 | |
+| Lead final report (`4101837a`) | 21.12 07:27 | |
+| Last seat entry in the room | 21.12 07:31 | |
 
 `room.json` holds 13,265 messages; 13,263 are from seats. The two human entries are the join
 event and the dispatch. There were no routine pings or other automated human-side messages.
@@ -120,7 +124,7 @@ event and the dispatch. There were no routine pings or other automated human-sid
 | Stage | Verdict | What it found | Fixed by | Confirmed |
 |---|---|---|---|---|
 | 3 | BLOCKED `bd0f484` | normal endpoints over the 1 s timeout at full volume: `POST /plans` 1.622 s, `POST /releases` 2.586 s, `GET /deployments/{id}?as_of` 1.408 s | Builder `30f6f13` | baseline PASS `220d19c`: all normal endpoints ≤ 0.423 s, losses identical on 17/17 case kinds |
-| 4 | BLOCKED `8c971b6` | shipped checker passed, but late-period `POST /plans` 0.81-0.99 s at full volume | Builder `30be349` | baseline PASS `f122017`: slowest normal 0.292 s, 24 kinds identical losses |
+| 4 | BLOCKED `8c971b6` | shipped checker passed, but late-period `POST /plans` 0.79-0.99 s at full volume | Builder `30be349` | baseline PASS `f122017`: slowest normal 0.292 s, 24 kinds identical losses |
 | 4 | final BLOCKED `23bc814` | held-out quality better, but `POST /plans` 0.7386 s and `GET /exposures` 0.5752 s on one held-out case | Builder `e721f09` | BLOCKED again |
 | 4 | take 3 BLOCKED `edf2795` | `POST /plans` 0.8011 s on a max-volume tuning seed, reproducible | Builder `4bcd711` | baseline PASS `37df6f9`, then FINAL PASS `21922bc`: slowest normal 0.3718 s, `POST /plans` max 0.3453 s |
 
@@ -181,6 +185,21 @@ The factory turned down every extra piece of complexity that did not pay for its
   matched the first run exactly (24/24). This second run is not a blind first measurement, and no
   tuning was done against held-out losses.
 
+- **Builder handled verification work on its own stage 3 revision for about 70 minutes.** After
+  Reserve answered NOT RUN, the Builder seat picked up the stalled stage 3 baseline
+  verification (`248527d2` 08:49, `4df6d87a` 09:21, `ff7f03c6` 09:59). It posted progress only,
+  no verdict. The Lead reinstated the Verifier at 09:56, and every stage 3 verdict came from the
+  Verifier: baseline BLOCKED `389d5634`, baseline PASS `1a5bfa76`, FINAL PASS `cd109d58`. This
+  broke the "author never accepts its own work" intent for that stretch; no stage closed on it.
+- **Two test messages.** On resuming at 09:00, the Verifier posted two short message-format tests
+  (`d2b7d9f4`, `502bf90c`) before its real status.
+- **Stage 2 held-out spent at baseline.** The Verifier ran the stage 2 held-out split at the
+  baseline verdict instead of after freeze (`notes/decisions.md`). The Lead recorded it, forbade a
+  rerun, and the Strategist's stage 2 candidate was judged on validation cases only.
+- **Stage 1 verdict did not reach the Lead's inbox.** The Lead accepted the Verifier's committed
+  FINAL PASS evidence (`20ececc4`) from git instead and recorded the delivery problem
+  (`notes/decisions.md`).
+
 ## Context and memory
 
 - Each seat keeps its own session; nothing is shared between seats except the room, git and
@@ -240,10 +259,21 @@ coordination: a stalled Verifier, the Reserve failure and reaped seats.
 3. Seats need Git, Docker and browser access to the result repository and a raw-output folder
    outside it; heavy logs go there, the room gets one line and a path.
 4. Create a fresh room and an empty result repository. Post one message to the Lead naming the
-   repository, the spec files and the order of stages. Send nothing after it.
-5. Done means: the Lead's final report in the room, a `stage-N-locked` tag for every stage pointing
+   repository, the spec files and the order of stages. Send nothing after it. The dispatch we used
+   is message `3537b465` in `room.json`; its shape:
+   > Build this service one stage at a time, all four stages in order. The result repository is
+   > `<repo>`. Stage N goes in stage-N/. Once a stage has a final PASS and is locked on main, copy
+   > its folder to the next stage and extend the copy. Keep locked folders unchanged. Have the
+   > Verifier check each stage. After the final PASS, fast-forward main, create stage-N-locked and
+   > post both hashes. After the last stage, post the final report. The official checker command
+   > is `<command>`. Keep raw output under `<outside folder>`.
+5. The Lead mandate restarts idle seats with the Band CLI (`band sessions`,
+   `band runtime new-conversation`), so `band` must be on the Lead's PATH. Rules about a 0.5 s
+   half-limit or a 2-standard-error bar apply only when the problem has latency limits or a
+   numeric score; on other problems the Verifier's requirement registry simply has no such line.
+6. Done means: the Lead's final report in the room, a `stage-N-locked` tag for every stage pointing
    at the SHA that received that stage's FINAL PASS, and a Verifier FINAL PASS naming each locked SHA.
-6. Check it yourself: `python -m harness run --track <track> --repo <clean clone> --stage 4 --mode isolated --out <dir>`
+7. Check it yourself: `python -m harness run --track <track> --repo <clean clone> --stage 4 --mode isolated --out <dir>`
    should print `claimed stage: 4 on the shipped checks`.
 
 The mandates name no track vocabulary. To point the factory at a different problem, change only
@@ -255,3 +285,38 @@ the dispatch message: the repository, the spec files and the order of the work.
   automatically. Today the Lead's 30-second polling covers this only while the Lead itself is
   awake.
 - A mandatory Git and file-write test for every seat, Reserve included, before the dispatch.
+
+## Appendix: stage 4 held-out results per case
+
+Post-run extract by the team from the Verifier's final held-out run on `21922bc`
+(`notes/stage-4-final2.md`; raw files were kept outside the repository, as the dispatch required).
+Loss = sum over the quarter's days of the weights of exposures still open (spec §11).
+Score = `quarter_score` in `notes/checks/stage1_loss.py`: 100 × share of the starting policy's loss removed, capped 0-100.
+
+| # | Case | Our loss | Starting policy loss | Score |
+|---:|---|---:|---:|---:|
+| 0 | mixed-heldout-0 | 114,345,901 | 491,882,704 | 76.8 |
+| 1 | publication-open-heldout-1 | 10,304,676 | 10,595,402 | 2.7 |
+| 2 | scan-open-heldout-2 | 61,234,204 | 62,696,983 | 2.3 |
+| 3 | close-reopen-heldout-3 | 399,321,891 | 1,338,321,324 | 70.2 |
+| 4 | severity-bands-heldout-4 | 372,940,809 | 1,356,638,233 | 72.5 |
+| 5 | exploited-mid-heldout-5 | 645,124,780 | 1,762,951,881 | 63.4 |
+| 6 | windows-change-heldout-6 | 369,374,963 | 626,497,763 | 41.0 |
+| 7 | token-rotation-heldout-7 | 179,515,967 | 1,051,771,920 | 82.9 |
+| 8 | null-ranges-heldout-8 | 4,983,516,631 | 5,585,628,127 | 10.8 |
+| 9 | max-volume-heldout-9 | 937,491,518 | 2,394,609,372 | 60.8 |
+| 10 | zero-slots-heldout-10 | 454,106,296 | 1,172,824,024 | 61.3 |
+| 11 | max-slots-heldout-11 | 170,943,548 | 807,894,895 | 78.8 |
+| 12 | yanks-freezes-heldout-12 | 670,601,225 | 1,838,935,864 | 63.5 |
+| 13 | ecosystem-orders-heldout-13 | 270,457,972 | 864,215,546 | 68.7 |
+| 14 | requires-heldout-14 | 434,694,854 | 1,567,523,360 | 72.3 |
+| 15 | requires-shared-heldout-15 | 286,902,833 | 932,138,465 | 69.2 |
+| 16 | requires-staggered-heldout-16 | 176,596,904 | 678,135,024 | 74.0 |
+| 17 | amend-withdraw-heldout-17 | 207,720,252 | 816,736,859 | 74.6 |
+| 18 | late-exploit-heldout-18 | 370,384,750 | 999,214,683 | 62.9 |
+| 19 | late-scans-heldout-19 | 108,793,658 | 471,825,578 | 76.9 |
+| 20 | known-heldout-20 | 293,729,071 | 1,033,144,984 | 71.6 |
+| 21 | acceptances-heldout-21 | 170,998,258 | 1,245,254,408 | 86.3 |
+| 22 | failed-upgrades-heldout-22 | 811,142,480 | 1,758,482,661 | 53.9 |
+| 23 | stage3-import-heldout-23 | 259,765,578 | 1,200,759,896 | 78.4 |
+| | **total / mean** | **12,760,009,019** | **30,068,679,956** | **61.5** |
