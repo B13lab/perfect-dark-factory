@@ -1,35 +1,38 @@
 # Strategist state
 
 ## Current task
-Stage 4, Work Item 4 — strategist record COMPLETE. No candidate proposed; the
-verified Stage 4 baseline stays. Record branch `strategist/stage-4` from
-`23e1d483a92415f77b471b80c1c587d8d5214877`, notes-only.
+Stage 4, Work Item 4 ADDENDUM — COMPLETE. Confirmed the Stage 4 record still
+applies to the latency-fixed baseline product `4bcd71129df7bfa2eb17263529ba38dc114be0e8`
+(Verifier take-4 PASS at `37df6f9`, cut from Lead revision `052354e` on main).
+Addendum branch `strategist/stage-4b`, notes-only.
 
 ## Outcome
-NO CANDIDATE. The only planner-relevant Stage 4 lever (accepted-risk: the
-planner drops an exposure accepted on the plan day for every covered day and
-never closes it during the acceptance window, although it resumes overdue
-weight after `until`) was built as the surgical variant C4-1 (acceptance-aware
-horizon pricing in `compute_plan`) and measured on 7 full-size tune kinds
-against the baseline on identical seeds: 6 of 7 byte-identical, one (+970 of
-356,550,219 in `known`-tune) — mean 138.6 vs SE 138.6, i.e. 1.0 SE, not > 2 SE;
-keep rule fails. Structural evidence: the generator's acceptance targets prefer
-unclosable exposures (10 of 16 assessable validation rows have zero closers);
-closable ones are closed by the baseline at the first window after expiry, so
-the lever's ceiling is ~7 days of overdue weight per case, in ≤ ~9 of 24
-validation kinds — the mean cannot exceed 2 SE. All other Stage 4 families
-(amendments, withdrawals, `since`, late scans, `known`, imports, failed
-upgrades) have no loss-bearing planner asymmetry; Stage 3's structural findings
-(slots unbound, ordering neutral, horizon pricing neutral-to-negative, search
-breadth empty) carry over. Full analysis and numbers in
-`notes/stage-4-strategist.md`.
+NO CANDIDATE (unchanged, reaffirmed for `4bcd711`). The earlier record's
+analysis stands; see `notes/stage-4-strategist.md` for the C4-1 probe (1.0 SE,
+keep rule fails) and the structural census. Addendum review of the product
+diff `30be349..4bcd711` (latency fix 3: fine-grained cache versions,
+prefix-moment replay, closed-form `_future_integral`, planner memoization,
+group-pass stamps, `find_neg`, paged exposure reads) found:
+
+- No planner decision or ordering changed — every memoized value, bisected
+  list and rank key derives from the same inputs as before, and the negative
+  memos are sound (below full slots everything fits; at full slots
+  `used_targets` cannot gain a new target, so slot-failures are final under
+  the same deployment epoch). Empirically: take-4 validation losses AND
+  quarter bytes identical to baseline2 on all 24 kinds, 59/0/0 own checks
+  twice, official checker pass.
+- No new improvement opportunity — the fix changes how fast the planner
+  answers, not what it may consider; the only Stage 4 lever (accepted-risk
+  horizon pricing, C4-1, 1.0 SE) is untouched and stays below the keep rule.
+
+Full addendum: `notes/stage-4-strategist-addendum.md`.
 
 ## Revision
-Branch `strategist/stage-4`; changed files: `notes/state/strategist.md`,
-`notes/usage/strategist.md`, `notes/stage-4-strategist.md`,
-`notes/decisions.md`. No product source changed; `stage-1/`–`stage-4/`
-untouched; `notes/checks/`, requirements and contracts untouched. Held-out
-split UNRUN.
+Addendum branch `strategist/stage-4b` (from Lead revision `052354e`); changed
+files: `notes/state/strategist.md`, `notes/usage/strategist.md`,
+`notes/stage-4-strategist-addendum.md` (new). No product source changed;
+`stage-1/`–`stage-4/` untouched; `notes/checks/`, requirements and contracts
+untouched. Held-out split UNRUN on `4bcd711`.
 
 ## Open items
 - Tool defect carried from Stage 3 (recorded in the strategist record):
@@ -40,7 +43,8 @@ split UNRUN.
 - No containers or background processes were started; nothing to clean up.
 
 ## Next action
-Record posted to the room with Lead and Verifier tagged; read-back confirmed.
-End the turn. No verifier measurement is requested (no candidate). Resume from
-this file when the Lead opens the next work item (Stage 4 integration and the
-single post-freeze final verdict are the Lead's and Verifier's seat).
+Addendum posted to the room with Lead and Verifier tagged; read-back
+confirmed. End the turn. No verifier measurement is requested (no candidate).
+Next seat: Lead requests the final Verifier verdict with the single
+post-freeze held-out re-measurement on `4bcd711`; I resume from this file if
+a later work item opens.

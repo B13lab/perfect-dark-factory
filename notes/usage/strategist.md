@@ -41,3 +41,12 @@
   time within the one-hour-per-candidate timebox (no candidate advanced to a
   formal proposal). Raw outputs under `C:\df\work\strat_s4\`. No cost outside
   normal model usage.
+- 2026-12-21, Stage 4 Work Item 4 ADDENDUM (confirm the record applies to the
+  latency-fixed baseline `4bcd711`): model `glm-5.3-flash` via provider
+  `opencode-go`, OpenCode runtime. One turn: repository/git/diff reading
+  (product diff `30be349..4bcd711` only), soundness review of the new
+  memoization against the spec's planner rules, notes updates, one commit,
+  room post and read-back. No candidate built, no measurements run (the
+  verifier's take-4 evidence covered equivalence), no containers or
+  background jobs, no generator/scorer runs; no cost outside normal model
+  usage. Held-out untouched (stays UNRUN).
