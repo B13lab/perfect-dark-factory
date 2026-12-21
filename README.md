@@ -6,6 +6,11 @@ A five-seat Band factory (Lead, Builder, Verifier, Strategist, Reserve) built al
 the Exposure service from one human dispatch. Every stage closed only after an independent
 Verifier PASS and a `stage-N-locked` tag.
 
+**The app.** The Exposure service tracks which of up to 300 deployments run a package version
+named in a security advisory, and plans upgrades inside each deployment's maintenance windows and
+a daily slot limit, so the quarter's risk-weighted exposure (criticality × severity, ×10 once
+exploited, ×5 past fix-by) stays as low as possible. It also serves an ops dashboard at `/dashboard`.
+
 ## How to read this repository
 
 | Path | What it is |
