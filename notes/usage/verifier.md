@@ -474,3 +474,31 @@
 - Containers started for this item (`vwi3b3-s4`, `vwi3b3-s3`, `vwi3b3-timing`) removed; own-check
   containers removed by `run_own.sh`. Verdict posted tagging `@azovbp/lead` and read back.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 3 (take 4) — fresh baseline verdict on Builder's 4bcd711
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Session restored in a new conversation; Lead handoff
+  at 2026-12-21T02:07:31Z named revision `4bcd71129df7bfa2eb17263529ba38dc114be0e8` on
+  `builder/stage-4-latency3`. Branch `verifier/stage-4-baseline4` cut from it; no product source
+  touched; clean clone/measurement tree `C:\df\work\s4-baseline4`.
+- Integrity: empty diff vs `4bcd711` for stage-1..4; locked stage-1/2/3 diffs empty; stage-4 tracked
+  files exactly `.dockerignore Dockerfile RUN.md app.py`; no stage-5 path; scorer self-test PASS.
+- Official checker once (`s4-verifier-wi4b3-r1`): completed, schema 2, exact SHA, stages 1/2/3/4 pass,
+  claimed 4, overshoot null.
+- Own checks twice (`run_own.sh 1|2`, fresh limited stage-4 + locked stage-3 previous,
+  `--skip-s2-import --skip-overshoot --heavy --ui --control-dir --report`): 59 PASS / 0 FAIL / 0 SKIP
+  each, identical; S4C018 slowest normal 0.142 s, reset 0.011 s, import 0.936 s; desktop+phone
+  screenshots inspected (byte-identical to the prior inspected set), no defects.
+- Independent validation: all 24 full-size `stage2-validation` kinds played with per-request timing in
+  four-case foreground chunks; 24/24 valid, 0 broken, every loss and quarter byte identical to
+  `s4-baseline2`; mean gain 918,562,037, SE 81,384,003, no regressions; 282,244 requests.
+- Latency stress on 2 CPU / 3 GiB: seed 111 x4 plans max 0.2996–0.3783 s (was 0.7673–0.8011 s on
+  e721f09), seeds 222/333/444 <=0.388 s, null-ranges 101/202/303/404/505 and mixed 777 all below
+  0.5 s in clean runs; all resets <5 s. Eight clean replays of seed 202 late-day plans 0.351–0.469 s.
+- NOTE: two marginal >0.5 s readings (validation case 9 0.5335 s; null-ranges 202 0.5331/0.5449 s)
+  did not reproduce; `attribute.py` health probes around slow plans were 0.001–0.003 s, showing
+  in-service plan cost below 0.5 s and host scheduling noise on the outliers. Recorded as NOTE, not
+  a second requirement breach; quoted line is R015 at `C:\df\spec\stage-1.md:52`.
+- Verdict: baseline PASS; held-out UNRUN. Containers `vwi4b3-s4`, `vwi4b3-s3`, `vwi4b3-timing`
+  removed; verdict posted tagging `@azovbp/lead` and read back.
+- Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
