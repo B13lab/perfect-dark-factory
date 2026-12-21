@@ -1,6 +1,15 @@
 # Verifier state
 
-## Current task (Stage 4, Work Item 3 fresh baseline, take 4 — verdict: PASS)
+## Current task (Stage 4, Work Item 5 take 2 — FINAL verdict, in progress)
+
+Lead handoff named integrated revision `6f17c2c6f55d0210e6e697419768d78a97af9e0f` on `main`
+(product byte-identical to latency fix 3 `4bcd711`), with the Stage 4 Strategist record `31b7e89`
+and addendum `a62ec58` (NO CANDIDATE, two-candidate budget unspent) and the baseline take-4 PASS at
+`37df6f9`. Branch `verifier/stage-4-final2` cut from `6f17c2c`; no product source touched.
+Measurement tree `C:\df\work\s4-final2`. This section will be completed with the final record after
+the frozen-SHA checker and the single post-freeze held-out re-measurement (n=24, full size, once).
+
+## Prior item (Stage 4, Work Item 3 fresh baseline, take 4 — verdict: PASS)
 
 Lead handoff named Builder revision `4bcd71129df7bfa2eb17263529ba38dc114be0e8` on
 `builder/stage-4-latency3` (the third latency-fix attempt). Branch `verifier/stage-4-baseline4`

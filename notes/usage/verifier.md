@@ -502,3 +502,11 @@
 - Verdict: baseline PASS; held-out UNRUN. Containers `vwi4b3-s4`, `vwi4b3-s3`, `vwi4b3-timing`
   removed; verdict posted tagging `@azovbp/lead` and read back.
 - Token counts, wall-clock time and spend are not metered by this runtime; no figure invented.
+
+## Stage 4, Work Item 5 take 2 — final verdict (in progress)
+
+- Model: `hy4-flash` (OpenCode Go), effort high. Lead handoff at 2026-12-21T05:0xZ named integrated
+  revision `6f17c2c6f55d0210e6e697419768d78a97af9e0f` on `main` (product byte-identical to 4bcd711).
+  Branch `verifier/stage-4-final2` cut from it; notes-only; measurement tree `C:\df\work\s4-final2`.
+- Pre-freeze prep commit fixes the SHA that the official checker and the single held-out run use.
+  Awaiting measurement results; token/time/spend figures are not metered by this runtime.
