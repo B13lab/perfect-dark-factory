@@ -11,6 +11,14 @@ named in a security advisory, and plans upgrades inside each deployment's mainte
 a daily slot limit, so the quarter's risk-weighted exposure (criticality × severity, ×10 once
 exploited, ×5 past fix-by) stays as low as possible. It also serves an ops dashboard at `/dashboard`.
 
+<p>
+<img src="docs/dashboard-desktop.png" alt="Stage 4 dashboard, desktop" width="68%">
+<img src="docs/dashboard-phone.png" alt="Stage 4 dashboard, phone width 390 px" width="22%">
+</p>
+
+Screenshots taken by the team after the run from the unchanged `stage-4-locked` build, with a
+generated quarter loaded; the ops token field was cleared before capture.
+
 ## How to read this repository
 
 | Path | What it is |

@@ -288,6 +288,11 @@ the dispatch message: the repository, the spec files and the order of the work.
 
 ## Appendix: stage 4 held-out results per case
 
+These are our Verifier's own full-size 180-day cases at the spec's stated volume, not the
+harness's default 90-day `world_4.make_quarter` quarters, so the score is not directly
+comparable with numbers other teams measured on those. The official Exposure score is
+computed by the organizers on their held quarters.
+
 Post-run extract by the team from the Verifier's final held-out run on `21922bc`
 (`notes/stage-4-final2.md`; raw files were kept outside the repository, as the dispatch required).
 Loss = sum over the quarter's days of the weights of exposures still open (spec §11).
