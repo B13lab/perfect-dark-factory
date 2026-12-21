@@ -989,6 +989,7 @@ class Store:
         self._packages_at_cache = {}
         self._scan_timeline = {}
         self._scan_timeline_ver = {}
+        self._scan_timeline_moments = {}
         self._scan_changes_cache = {}
         self._rev_seg_cache = {}
         self._exp_dirty = True
@@ -1336,9 +1337,9 @@ class Store:
             if day > known:
                 result = seq
                 break
-        if len(self._known_limit_cache) > 4096:
-            self._known_limit_cache.clear()
         self._known_limit_cache[key] = result
+        if len(self._known_limit_cache) > 4096:
+            self._known_limit_cache.pop(next(iter(self._known_limit_cache)))
         return result
 
     def _record_scan(self, did, day, packages, seq=None):
@@ -1446,9 +1447,9 @@ class Store:
             "severity": eff_sev,
             "exploited_day": exploited,
         }
-        if len(self._adv_state_cache) > 10000:
-            self._adv_state_cache.clear()
         self._adv_state_cache[cache_key] = result
+        if len(self._adv_state_cache) > 10000:
+            self._adv_state_cache.pop(next(iter(self._adv_state_cache)))
         return result
 
     def accepted_until_at(self, did, aid, day, seq_limit=INF):
@@ -1580,9 +1581,11 @@ class Store:
                 result = ({(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}, found_day)
                 break
             i -= 1
-        if len(self._packages_at_cache) > 20000:
-            self._packages_at_cache.clear()
         self._packages_at_cache[cache_key] = result
+        if len(self._packages_at_cache) > 20000:
+            # Evict one oldest entry per insert instead of clearing the
+            # whole cache inside a single request.
+            self._packages_at_cache.pop(next(iter(self._packages_at_cache)))
         return result
 
     def _dep_scan_timeline(self, did):
@@ -1593,9 +1596,33 @@ class Store:
         when the package is absent from that scan."""
         ver = self._dep_scan_ver.get(did, 0)
         if self._scan_timeline_ver.get(did) != ver:
-            timeline = {}
+            scans = self.scan_by_dep.get(did, ())
+            built = self._scan_timeline_moments.get(did)
+            timeline = self._scan_timeline.get(did)
+            start = 0
             prev = {}
-            for sday, sseq, listing in self.scan_by_dep.get(did, ()):
+            if built is not None and timeline is not None:
+                # Incremental rebuild: scans are insert-only in moment
+                # order, so the built timeline is still exact for the
+                # common prefix of scan moments. Drop entries from the
+                # first changed scan on and rebuild only the tail (for
+                # the usual append, a single scan).
+                n = min(len(built), len(scans))
+                while start < n and built[start] == (scans[start][0], scans[start][1]):
+                    start += 1
+                if start > 0:
+                    if start < len(scans):
+                        md, ms = scans[start][0], scans[start][1]
+                        for entries in timeline.values():
+                            cut = bisect.bisect_left(entries, (md, ms))
+                            del entries[cut:]
+                    prev = {(pk["ecosystem"], pk["package"]): pk["version"]
+                            for pk in scans[start - 1][2]}
+                else:
+                    timeline = {}
+            else:
+                timeline = {}
+            for sday, sseq, listing in scans[start:]:
                 cur = {(pk["ecosystem"], pk["package"]): pk["version"] for pk in listing}
                 for pk in prev:
                     if pk not in cur:
@@ -1605,6 +1632,7 @@ class Store:
                 prev = cur
             self._scan_timeline[did] = timeline
             self._scan_timeline_ver[did] = ver
+            self._scan_timeline_moments[did] = [(d, s) for d, s, _l in scans]
         return self._scan_timeline[did]
 
     def _scan_changes(self, did, pkgkey, seq_limit):
@@ -1620,16 +1648,21 @@ class Store:
         if hit is not None:
             return hit
         out = []
+        cum = []
         running = None
+        seq_sum = 0
         for mday, mseq, ver in self._dep_scan_timeline(did).get(pkgkey, ()):
             if mseq >= seq_limit or ver == running:
                 continue
             running = ver
             out.append((mday, mseq, ver))
+            seq_sum += mseq
+            cum.append(seq_sum)
+        result = (out, cum)
+        self._scan_changes_cache[cache_key] = result
         if len(self._scan_changes_cache) > 200000:
-            self._scan_changes_cache.clear()
-        self._scan_changes_cache[cache_key] = out
-        return out
+            self._scan_changes_cache.pop(next(iter(self._scan_changes_cache)))
+        return result
 
     def _rev_segments(self, aid, seq_limit):
         """[(day, seq, active, parsed_ranges)] over one advisory's
@@ -1665,9 +1698,9 @@ class Store:
             if out and out[-1][2] == seg[2] and out[-1][3] == seg[3]:
                 continue
             out.append(seg)
-        if len(self._rev_seg_cache) > 100000:
-            self._rev_seg_cache.clear()
         self._rev_seg_cache[cache_key] = out
+        if len(self._rev_seg_cache) > 100000:
+            self._rev_seg_cache.pop(next(iter(self._rev_seg_cache)))
         return out
 
     def packages_at_map(self, day, seq_limit=INF):
@@ -1715,7 +1748,7 @@ class Store:
         # at the same limit identify the same included history and the
         # pair's opened_day is reused across requests instead of
         # re-walking its history on every replay.
-        dep_fp_cache = {}
+        pkg_fp_cache = {}
         aid_fp_cache = {}
 
         def state_at(aid):
@@ -1725,20 +1758,21 @@ class Store:
                 state_cache[aid] = st
             return st
 
-        def dep_fp(did):
-            fp = dep_fp_cache.get(did)
+        def pkg_fp(did, pkgkey):
+            # Fingerprint of this package's version-change prefix up to
+            # `day` at this limit: (entry count, acceptance-seq sum).
+            # The pair's opened_day walk depends on the history only
+            # through that prefix, and prefixes are nested as day and
+            # knowledge grow (acceptance seqs are positive), so equal
+            # fingerprints identify the same prefix (as for dep_fp in
+            # the previous replay cache).
+            fp_key = (did, pkgkey)
+            fp = pkg_fp_cache.get(fp_key)
             if fp is None:
-                entries = self.scan_by_dep.get(did, ())
-                days = self.scan_days_by_dep.get(did, ())
-                count = 0
-                seq_sum = 0
-                for i in range(bisect.bisect_right(days, day)):
-                    sq = entries[i][1]
-                    if sq < seq_limit:
-                        count += 1
-                        seq_sum += sq
-                fp = (count, seq_sum)
-                dep_fp_cache[did] = fp
+                changes, cum = self._scan_changes(did, pkgkey, seq_limit)
+                pos = bisect.bisect_right(changes, (day, INF))
+                fp = (pos, cum[pos - 1] if pos else 0)
+                pkg_fp_cache[fp_key] = fp
             return fp
 
         def aid_fp(aid):
@@ -1767,7 +1801,6 @@ class Store:
             running, _found = self.packages_at(did, day, seq_limit)
             if not running:
                 continue
-            dfp = dep_fp(did)
             for pkgkey, ver in running.items():
                 eco, pkg = pkgkey
                 vt = parse_version(eco, ver)
@@ -1788,20 +1821,23 @@ class Store:
                     if not inside:
                         continue
                     opened = self._pair_opened_day(
-                        did, aid, pkgkey, day, seq_limit, dfp, afp)
+                        did, aid, pkgkey, day, seq_limit, pkg_fp(did, pkgkey), afp)
                     out[(did, aid)] = {
                         "ecosystem": eco, "package": pkg, "version": ver,
                         "opened_day": opened,
                         "fix_by": fix_by_for(opened, state["severity"]),
                     }
-        if len(self._replay_cache) > 64:
-            self._replay_cache.clear()
-            self._replay_sorted.clear()
         self._replay_cache[key] = out
         self._replay_sorted[key] = sorted(out)
+        if len(self._replay_cache) > 64:
+            # Evict one oldest replay per insert instead of freeing every
+            # cached replay (each holds thousands of rows) in one request.
+            oldest = next(iter(self._replay_cache))
+            del self._replay_cache[oldest]
+            self._replay_sorted.pop(oldest, None)
         return out
 
-    def _pair_opened_day(self, did, aid, pkgkey, day, seq_limit, dep_fp_val, aid_fp_val):
+    def _pair_opened_day(self, did, aid, pkgkey, day, seq_limit, pkg_fp_val, aid_fp_val):
         """Day of the first moment of the current continuous holding run of
         this pair, walking its version-change and revision-segment
         moments up to `day` (see _scan_changes/_rev_segments: holding can
@@ -1811,11 +1847,11 @@ class Store:
         pair that actually opens is cached, so the fallback day for a
         pair that never opens is never reused at a different day."""
         eco = pkgkey[0]
-        cache_key = (did, aid, seq_limit, dep_fp_val, aid_fp_val)
+        cache_key = (did, aid, seq_limit, pkg_fp_val, aid_fp_val)
         hit = self._opened_cache.get(cache_key)
         if hit is not None:
             return hit
-        scans = self._scan_changes(did, pkgkey, seq_limit)
+        scans = self._scan_changes(did, pkgkey, seq_limit)[0]
         segs = self._rev_segments(aid, seq_limit)
         send = bisect.bisect_right(scans, (day, INF))
         rend = bisect.bisect_right(segs, (day, INF))
@@ -1861,9 +1897,9 @@ class Store:
             holding = now_holding
         result = opened if opened is not None else day
         if opened is not None:
-            if len(self._opened_cache) > 200000:
-                self._opened_cache.clear()
             self._opened_cache[cache_key] = result
+            if len(self._opened_cache) > 200000:
+                self._opened_cache.pop(next(iter(self._opened_cache)))
         return result
 
     def exposures_at(self, day, seq_limit=INF):
@@ -2228,11 +2264,10 @@ class Store:
         def fits(upgrades):
             return state["slots_used"] + added_cost(upgrades) <= slots
 
-        def single_fits(cand):
-            if cand["ecosystem"] == "plain":
+        def single_fits(pkgkey, okey):
+            if pkgkey[0] == "plain":
                 return state["slots_used"] + 1 <= slots
-            t = (cand["ecosystem"], cand["package"],
-                 parse_version(cand["ecosystem"], cand["version"]))
+            t = (pkgkey[0], pkgkey[1], okey)
             return t in used_targets or state["slots_used"] + 1 <= slots
 
         def add_upgrades(upgrades):
@@ -2266,8 +2301,9 @@ class Store:
                 requirers_cache[did] = rev
             return requirers_cache[did]
 
-        def single_ok(did, cand):
-            """Rule 3 for the current plan of `did` plus [cand].
+        def single_ok(did, cand_pk, cand_text, cand_okey):
+            """Rule 3 for the current plan of `did` plus the candidate
+            upgrade of `cand_pk` to `cand_text` (order key `cand_okey`).
 
             Every upgrade already in the plan was admitted only when all
             requirements involving a moved package held, and planned
@@ -2279,20 +2315,18 @@ class Store:
             cached per deployment and the deployment's cache is dropped
             whenever its plan changes.
             """
-            cand_pk = (cand["ecosystem"], cand["package"])
             cache = single_cache.setdefault(did, {})
-            ckey = (cand_pk, cand["version"])
+            ckey = (cand_pk, cand_text)
             hit = cache.get(ckey)
             if hit is not None:
                 return hit
             dep = self.deployments[did]
             running = dep["packages"]
             planned = planned_map.get(did, {})
-            cand_okey = parse_version(cand["ecosystem"], cand["version"])
             result = True
             # (a) The candidate's own requirements, against the versions
             # that would run alongside it.
-            for tgt, lo, hi in self.needs_for(cand_pk, cand["version"]):
+            for tgt, lo, hi in self.needs_for(cand_pk, cand_text):
                 entry = planned.get(tgt)
                 if entry is not None:
                     tk = entry[1]
@@ -2380,9 +2414,8 @@ class Store:
                 by_net = sorted(clos, key=lambda ot: (-group_net.get((did, pkgkey, ot[0]), 0), ot[0]))
                 by_net_cache[bkey] = by_net
             for okey, text in by_net:
-                cand = make_upgrade(did, pkgkey, text)
-                if single_fits(cand) and single_ok(did, cand):
-                    return [cand]
+                if single_fits(pkgkey, okey) and single_ok(did, pkgkey, text, okey):
+                    return [make_upgrade(did, pkgkey, text)]
             if not allow_dfs:
                 return None
             initial_targets = []
@@ -2485,29 +2518,54 @@ class Store:
                         return None
             return None
 
+        # Group-pass stamps: a group's scan outcome can only change when
+        # its deployment's planned upgrades change (its epoch bumps) or
+        # when an option that failed only the slot check has its target
+        # taken by another deployment (making that target free). Options
+        # are tried in a fixed order and slots used never decreases, so
+        # with neither change the rescan would choose nothing again.
+        group_stamp = {}
         while True:
             added_any = False
             for _best_net, did, eco, pkg, options in group_options:
                 pkgkey = (eco, pkg)
                 if (did, pkgkey) in done:
                     continue
+                stamp = group_stamp.get((did, pkgkey))
+                if stamp is not None and stamp[0] == dep_epoch.get(did, 0) \
+                        and stamp[1].isdisjoint(used_targets):
+                    continue
+                failed_targets = set()
+                chosen = False
                 for net, okey, text in options:
                     if net <= 0:
                         break
-                    cand = make_upgrade(did, pkgkey, text)
-                    if not single_fits(cand):
+                    if not single_fits(pkgkey, okey):
+                        if eco != "plain":
+                            failed_targets.add((eco, pkg, okey))
                         continue
-                    if not single_ok(did, cand):
+                    if not single_ok(did, pkgkey, text, okey):
                         continue
-                    add_upgrades([cand])
+                    add_upgrades([make_upgrade(did, pkgkey, text)])
                     added_any = True
+                    chosen = True
                     break
+                if not chosen:
+                    group_stamp[(did, pkgkey)] = (
+                        dep_epoch.get(did, 0), frozenset(failed_targets))
             found_set = None
             for rank_idx, (_neg_w, did, aid) in enumerate(ranked):
-                if closed_by_plan(did, aid):
-                    continue
+                planned_did = planned_map.get(did)
+                if planned_did:
+                    exp0 = self.exposures[(did, aid)]
+                    entry0 = planned_did.get((exp0["ecosystem"], exp0["package"]))
+                    if entry0 is not None and not inside_parsed(
+                            entry0[1], self.advisories[aid]["ranges_parsed"]):
+                        continue
                 exp = self.exposures[(did, aid)]
                 if (did, (exp["ecosystem"], exp["package"])) in done:
+                    continue
+                if (did, aid, rank_idx < 80, dep_epoch.get(did, 0)) in find_neg:
                     continue
                 found_set = find_set(did, aid, allow_dfs=rank_idx < 80)
                 if found_set is not None:

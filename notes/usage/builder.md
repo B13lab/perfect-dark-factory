@@ -1,5 +1,22 @@
 # Builder usage log
 
+- Stage 4 Work Item 2 REVISION 3 (2026-12-21): model muse-ember-1.1
+  (opencode-go). One long session: reproduced/profiled the seed-111
+  day-129/130 `POST /plans` latency in-process (cProfile + phase
+  timers: 55-iteration planner loop rescanning all groups, 239k
+  `single_ok` calls, whole-cache clear spikes, full scan-timeline
+  rebuilds), fixed those general paths in `stage-4/app.py` only
+  (order-key candidate checks, group-pass stamps, per-insert cache
+  eviction, incremental timelines, per-package opened-day
+  fingerprints), and verified in 2-CPU/3-GiB containers: official
+  checker stages 1-4 PASS, own checks 59 PASS/0 FAIL, all 24
+  validation plays loss-identical to baseline with worst normal
+  endpoint 0.358 s, and full-volume stress on tune seeds 111/222/333/
+  444 max-volume, 101 null-ranges, 777 mixed with plans maxima
+  0.20-0.35 s and zero over-0.5 s (seed 111 was 0.7673-0.8011 s
+  blocked). Held-out untouched. Raw logs under `C:\df\work\s4-lat3\`.
+  No external services used; no spend beyond model use.
+
 - Stage 3 Work Item 2 latency revision (2026-12-20): model
   muse-ember-1.1 (opencode-go). One long session: reproduced the
   verifier's slow endpoints on a fresh 2-CPU container (case 14
