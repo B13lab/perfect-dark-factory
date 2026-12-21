@@ -195,6 +195,10 @@ The factory turned down every extra piece of complexity that did not pay for its
 Subscriptions: one OpenCode Go plan at $10/month shared by Lead, Builder, Verifier and Strategist,
 and Codex at $20/month (Reserve). No other paid services. OpenCode Go does not bill per call, so the harness shows a
 per-token cost of 0; the run used about 32 hours of these subscriptions.
+The OpenCode Go dashboard for the billing period 14.12.2026 to 14.01.2027, read on 21.12, shows 36% of
+the monthly limit used by everything run on that plan in the period, R5 and all rehearsal runs included
+(29,064 requests, 3.4 bn tokens). R5's four OpenCode seats account for about 0.67 bn of those tokens
+(input, output, reasoning and cache read in the table below).
 
 OpenCode seats are not visible to `harness usage`; the numbers below come from each seat's
 OpenCode session database for this run.
